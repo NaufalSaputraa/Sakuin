@@ -81,9 +81,6 @@ class GemmaChatNotifier extends Notifier<GemmaChatState> {
 
   Future<void> startDownload() async {
     state = state.copyWith(
-      downloadProgress: 0.0,
-      downloadedMB: 0,
-      totalMB: 0,
       clearError: true,
     );
     final result = await _repo.startDownload(
@@ -139,12 +136,22 @@ class GemmaChatNotifier extends Notifier<GemmaChatState> {
               final categoryRepo = ref.read(categoryRepositoryProvider);
               final walletsResult = await walletRepo.getAll();
               final wallets = walletsResult.valueOrNull ?? [];
-              final targetWalletId = wallets.isNotEmpty ? wallets.first.id : 1;
               int added = 0;
               for (final tx in txs) {
                 final amount = (tx['amount'] as num).toDouble();
                 final category = tx['category'] as String? ?? 'other_expense';
                 final title = tx['title'] as String? ?? 'Transaksi';
+                final walletHint = (tx['wallet'] as String?)?.trim().toLowerCase();
+                final matchedWallet = (walletHint != null && walletHint.isNotEmpty)
+                    ? wallets.where((w) {
+                        if (walletHint == 'physical' || walletHint == 'cash' || walletHint == 'tunai') {
+                          return w.isPhysical;
+                        }
+                        return w.provider?.toLowerCase() == walletHint ||
+                            w.name.toLowerCase() == walletHint;
+                      }).firstOrNull
+                    : null;
+                final targetWalletId = matchedWallet?.id ?? (wallets.isNotEmpty ? wallets.first.id : 1);
                 final catResult = await categoryRepo.getByKey(category);
                 final cat = catResult.valueOrNull;
                 await repo.createTransaction(
@@ -172,7 +179,17 @@ class GemmaChatNotifier extends Notifier<GemmaChatState> {
               final categoryRepo = ref.read(categoryRepositoryProvider);
               final walletsResult = await walletRepo.getAll();
               final wallets = walletsResult.valueOrNull ?? [];
-              final targetWalletId = wallets.isNotEmpty ? wallets.first.id : 1;
+              final walletHint = (args['wallet'] as String?)?.trim().toLowerCase();
+              final matchedWallet = (walletHint != null && walletHint.isNotEmpty)
+                  ? wallets.where((w) {
+                      if (walletHint == 'physical' || walletHint == 'cash' || walletHint == 'tunai') {
+                        return w.isPhysical;
+                      }
+                      return w.provider?.toLowerCase() == walletHint ||
+                          w.name.toLowerCase() == walletHint;
+                    }).firstOrNull
+                  : null;
+              final targetWalletId = matchedWallet?.id ?? (wallets.isNotEmpty ? wallets.first.id : 1);
               final amount = (args['amount'] as num).toDouble();
               final category = args['category'] as String? ?? 'other_expense';
               final title = args['title'] as String? ?? 'Transaksi';

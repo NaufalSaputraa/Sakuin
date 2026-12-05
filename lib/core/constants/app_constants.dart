@@ -20,4 +20,11 @@ class AppConstants {
   // Theme / Appearance Keys
   static const String accentColorKey = 'sakuin_accent_color';
   static const String dynamicWallpaperKey = 'sakuin_dynamic_wallpaper';
+
+  // Privacy, Alerts & Security Keys
+  static const String hideBalanceKey = 'sakuin_hide_balance';
+  static const String budgetAlertsKey = 'pref_budget_alerts';
+  static const String appLockEnabledKey = 'sakuin_app_lock_enabled';
+  static const String appLockBiometricKey = 'sakuin_app_lock_biometric';
+  static const String appLockPinHashKey = 'sakuin_app_lock_pin_hash';
 }

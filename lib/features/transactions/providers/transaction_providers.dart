@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/result.dart';
+import '../../../services/notifications/budget_alert_service.dart';
 import '../data/transaction_repository.dart';
 import '../domain/transaction_model.dart';
 import '../domain/transaction_repository_interface.dart';
@@ -58,7 +60,16 @@ class TransactionActionsNotifier extends Notifier<void> {
       transactionDate: transactionDate,
       currency: currency,
     );
-    if (result.isSuccess) _invalidateDependent();
+    if (result.isSuccess) {
+      _invalidateDependent();
+      if (transactionType == TransactionType.expense) {
+        unawaited(
+          ref
+              .read(budgetAlertServiceProvider)
+              .checkAndNotify(categoryId: categoryId),
+        );
+      }
+    }
     return result;
   }
 
@@ -91,7 +102,16 @@ class TransactionActionsNotifier extends Notifier<void> {
       transactionDate: transactionDate,
       currency: currency,
     );
-    if (result.isSuccess) _invalidateDependent();
+    if (result.isSuccess) {
+      _invalidateDependent();
+      if (transactionType == TransactionType.expense) {
+        unawaited(
+          ref
+              .read(budgetAlertServiceProvider)
+              .checkAndNotify(categoryId: categoryId),
+        );
+      }
+    }
     return result;
   }
 

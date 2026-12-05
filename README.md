@@ -1,7 +1,7 @@
 <div align="center">
 
 # ⛩️ Sakuin (索引)
-### *Next-Gen Local-First Personal Finance Tracker with Dual Wallet Hierarchy & Natural Language AI*
+### *Next-Gen Local-First Personal Finance Tracker with Dual-Wallet Hierarchy, Selective Liquid Glass UI & Multi-Model AI*
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
@@ -11,9 +11,10 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS-lightgrey?style=for-the-badge)](#)
 
 <p align="center">
+  <a href="#-screenshots">Screenshots</a> •
   <a href="#-key-features">Features</a> •
   <a href="#-architecture-system">Architecture</a> •
-  <a href="#-smart-input-ai-pipeline">Smart Input AI</a> •
+  <a href="#-smart-input--ai-engine">AI Engine</a> •
   <a href="#-quick-start">Quick Start</a> •
   <a href="#-documentation">Documentation</a>
 </p>
@@ -24,9 +25,60 @@
 
 ## 💡 What is Sakuin?
 
-**Sakuin (索引)** is a clean, hyper-fast, privacy-first personal finance application tailored for Indonesian financial ecosystems. Built with Flutter, Drift (SQLite), and Riverpod 2.x, Sakuin introduces a structured **Dual-Wallet Hierarchy** and an **Offline Multi-Tier AI Parser** that understands Indonesian slang, shorthands, and receipt OCR instantly.
+**Sakuin (索引)** is a fast, tactile, privacy-first personal finance application tailored for Indonesian financial ecosystems. Built with **Flutter**, **Drift (SQLite)**, and **Riverpod 2.x**, Sakuin pairs a structured **Dual-Wallet Hierarchy** (`Physical` + `Digital` sub-wallets) with an **Offline-First 3-Tier Smart Capture Pipeline** and a **Dual-Mode AI Assistant** (On-device **Gemma 4** or **BYOK Cloud** across Gemini, OpenAI, Anthropic, and OpenRouter).
 
-> 🔒 **100% Local-First & Private**: No mandatory cloud accounts, no third-party tracking. Your financial data stays strictly on your device.
+> 🔒 **Local-First & Private by Default**: All financial records live strictly in your on-device SQLite database. Cloud AI is strictly opt-in via your own encrypted API key (`flutter_secure_storage`).
+
+---
+
+## 📱 Screenshots
+
+Captured directly on **Android 14 (`Pixel_8_API_34`)** via ARTEMIS:
+
+### Core Ledger & Tactile Capture
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home_light.jpg" width="230" alt="Sakuin Home Light Mode" /><br />
+      <sub><b>Home — Light Mode</b><br/>Cobalt Hero Card, Sakuin Index Notch & Floating Liquid Glass</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home_dark.jpg" width="230" alt="Sakuin Home Dark Mode" /><br />
+      <sub><b>Home — Dark Mode</b><br/>Obsidian Slate Canvas & Deep Cobalt Midnight</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/quick_entry_dark.jpg" width="230" alt="Sakuin Quick Entry Numpad" /><br />
+      <sub><b>Quick Entry — Zero-Jump Numpad</b><br/>Inline Calculator (<code>000</code>, <code>+ - × ÷</code>) & Smart Text</sub>
+    </td>
+  </tr>
+</table>
+
+### Insights & Multi-Model AI
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/analytics_light.jpg" width="230" alt="Sakuin Analytics Screen" /><br />
+      <sub><b>Analytics & Health Score</b><br/>Runway Projection, Burn Rate & Slice Drill-Down</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/ai_chat_light.jpg" width="230" alt="Sakuin AI Chat Assistant" /><br />
+      <sub><b>Sakuin AI Assistant</b><br/>Natural Expense Logging & Financial Q&A</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/ai_byok_cloud.jpg" width="230" alt="Sakuin AI Engine and BYOK Config" /><br />
+      <sub><b>Dual AI Engine & BYOK</b><br/>Offline Gemma 4 or Cloud (Gemini, OpenAI, Claude)</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>🧾 More Screenshots (Transactions & Search)</b></summary>
+<br/>
+<p align="center">
+  <img src="docs/screenshots/transactions_light.jpg" width="230" alt="All Transactions and Search" /><br/>
+  <sub><b>All Transactions & Smart Search</b> — Instant search, type/wallet filters & net cashflow summary</sub>
+</p>
+</details>
 
 ---
 
@@ -37,35 +89,35 @@
     <td width="50%">
       <h3>💳 Dual-Wallet Architecture</h3>
       <ul>
-        <li><b>Physical Wallet</b>: Track physical cash on hand.</li>
-        <li><b>Digital Wallet & Sub-Wallets</b>: Granular tracking for <i>GoPay, OVO, DANA, ShopeePay, Bank Jago, BCA, etc.</i></li>
-        <li><b>Atomic Multi-Wallet Transfers</b>: Automated double-entry debits and credits.</li>
+        <li><b>Physical vs Digital Hierarchy</b>: Track cash on hand alongside sub-wallets for <i>GoPay, OVO, DANA, ShopeePay, Bank BCA</i>, plus custom wallets.</li>
+        <li><b>Sakuin Index Notch</b>: Live proportional ratio bar comparing Physical vs Digital liquidity at a glance.</li>
+        <li><b>Atomic Transfers</b>: Double-entry debit/credit transactions between any wallets.</li>
       </ul>
     </td>
     <td width="50%">
-      <h3>🧠 3-Tier Smart Input Engine</h3>
+      <h3>🤖 Dual-Mode AI (Local + BYOK)</h3>
       <ul>
-        <li><b>Indonesian Shorthands</b>: Parses <code>"makan siang 25rb pake gopay"</code>, <code>"1.5jt gaji bca"</code>, <code>"ceban parkir"</code>.</li>
-        <li><b>Receipt OCR</b>: Automatic extraction of merchants, totals, and line items.</li>
-        <li><b>Adaptive ML Classifier</b>: Offline Naive Bayes + LLM fallback.</li>
+        <li><b>On-Device Offline AI</b>: Run <b>Gemma 4 E2B / E4B</b> locally with zero internet or API fees.</li>
+        <li><b>BYOK Cloud Multi-Provider</b>: Plug in your own API key for <b>Google Gemini</b> (<code>gemini-3.8-flash</code>, <code>gemini-4-argon</code>, <code>gemini-4-neon</code>), <b>OpenAI</b>, <b>Anthropic Claude</b>, <b>OpenRouter</b>, or custom OpenAI-compatible endpoints.</li>
+        <li><b>Encrypted Key Storage</b>: Keys stay on-device via <code>flutter_secure_storage</code> with live <code>GET /models</code> refresh.</li>
       </ul>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <h3>📊 Deep Analytics & Heatmap</h3>
+      <h3>⚡ Smart Capture & Tactile Numpad</h3>
       <ul>
-        <li><b>Activity Heatmaps</b>: GitHub-style transaction density visualization.</li>
-        <li><b>Real-time Budget Monitoring</b>: Proactive warnings as category limits approach.</li>
-        <li><b>Category Breakdown</b>: Interactive charts for cashflow insights.</li>
+        <li><b>Floating Liquid Glass Capsule</b>: Natural text, receipt OCR scan, voice input, and <code>+</code> numpad trigger in one capsule.</li>
+        <li><b>Zero-Jump Quick Entry</b>: Switch seamlessly between inline arithmetic numpad (<code>000</code>, <code>+ - × ÷</code>) and Smart Text parsing.</li>
+        <li><b>Indonesian Shorthands</b>: Parses <code>"kopi 25rb gopay"</code>, <code>"1.5jt gaji bca"</code>, <code>"ceban parkir"</code>.</li>
       </ul>
     </td>
     <td width="50%">
-      <h3>⚡ Native System Integrations</h3>
+      <h3>📊 Analytics, Mutations & Security</h3>
       <ul>
-        <li><b>Android Home Widget</b>: Live balance & instant entry launcher on home screen.</li>
-        <li><b>App Shortcuts</b>: Long-press launcher for fast Quick Expense recording.</li>
-        <li><b>Bilingual Localization</b>: Native Indonesian & English support.</li>
+        <li><b>Financial Health & Runway</b>: Burn rate, monthly budget pace marker, and interactive category drill-down sheets.</li>
+        <li><b>Mutation Inbox</b>: Auto-detects incoming bank & e-wallet notifications for one-tap logging.</li>
+        <li><b>Goals, Debts & PIN Lock</b>: Sinking funds, debt tracking, tactile glass PIN keypad, and EN/ID localization.</li>
       </ul>
     </td>
   </tr>
@@ -75,17 +127,17 @@
 
 ## 🏛️ Architecture System
 
-Sakuin strictly adheres to **Clean Architecture** with a **Feature-Driven** layout, ensuring maximum maintainability, testability, and separation of concerns.
+Sakuin strictly follows **Clean Architecture** with a **Feature-Driven** layout, abstract repository interfaces, Riverpod 2.x `Notifier` / `AsyncNotifier` state management, and Drift DAOs.
 
 ```mermaid
 graph TD
     subgraph UI ["Presentation Layer (Flutter)"]
-        V[Widgets & Screens]
+        V[Screens & Tactile Widgets]
         P[Riverpod 2.x Notifiers / AsyncNotifiers]
     end
 
     subgraph Domain ["Domain Layer (Pure Dart)"]
-        UC[Use Cases]
+        UC[Evaluators & Domain Logic]
         M[Domain Models / Entities]
         IR[Abstract Repository Interfaces]
     end
@@ -94,7 +146,7 @@ graph TD
         R[Repositories]
         DAO[Drift DAOs]
         DB[(Local SQLite Database)]
-        ML[ML / OCR Services]
+        ML[ML / OCR / BYOK & Gemma AI]
     end
 
     V -->|watches / reads| P
@@ -114,21 +166,31 @@ lib/
 ├── core/
 │   ├── constants/             # App tokens, default Indonesian categories
 │   ├── database/              # Drift DB schema, tables, migrations & DAOs
-│   ├── routing/               # Navigation & route management
-│   ├── theme/                 # PennywiseAI color schemes & Outfit typography
-│   └── utils/                 # Currency formatter (Rp), Result types, extensions
+│   ├── providers/             # Navigation dock clearance, privacy & user profile
+│   ├── routing/               # GoRouter configuration & shell tabs
+│   ├── theme/                 # V2-B ThemeExtension, Cobalt Hero & WCAG AA palettes
+│   ├── utils/                 # RupiahFormatter, Result<T, E>, extensions
+│   └── widgets/               # SakuinGlassContainer, SakuinPressScale, IndexNotch, MoneyText
 ├── features/
-│   ├── analytics/             # Expense heatmaps & monthly trend analysis
-│   ├── budget/                # Category budgets & threshold tracking
+│   ├── analytics/             # Financial Health Score, Runway & category drill-down
+│   ├── budget/                # Monthly budget limits & pace tracking
 │   ├── categories/            # Category management & icons
-│   ├── chat/                  # Offline financial assistant chat
-│   ├── home/                  # Dashboard, balance cards & quick input bar
-│   ├── onboarding/            # Initial wallet setup wizard
-│   ├── settings/              # Currencies, theme mode & database backup
-│   ├── transactions/          # Transaction history, detail & CRUD
+│   ├── chat/                  # Sakuin AI Assistant (Local Gemma 4 + BYOK Cloud)
+│   ├── debts/                 # Receivable & payable debt tracker
+│   ├── goals/                 # Saving goals & sinking funds
+│   ├── home/                  # Cobalt Hero Card, Quick Hub, Smart Input & Floating Dock
+│   ├── mutations/             # Auto-detected bank/e-wallet mutation inbox
+│   ├── onboarding/            # Initial balance, custom wallets & budget wizard
+│   ├── security/              # Tactile Liquid Glass PIN Lock
+│   ├── settings/              # Theme Mode, EN/ID language, AI Engine & BYOK Config
+│   ├── smart_rules/           # Merchant auto-categorization rules
+│   ├── subscriptions/         # Recurring bills & reminders
+│   ├── transactions/          # Quick Entry Numpad, Search, Filter & CRUD
 │   └── wallets/               # Physical / Digital wallet hierarchy
 ├── services/
-│   ├── ml/                    # Indonesian Regex, Naive Bayes & Gemma NLP
+│   ├── llm/                   # On-device Gemma 4 repository & ByokChatService
+│   ├── ml/                    # Indonesian Regex, Naive Bayes & TextParserService
+│   ├── notifications/         # Budget alerts, reminders & mutation listener
 │   ├── ocr/                   # ML Kit receipt scanning pipeline
 │   ├── shortcuts/             # Native Quick Action shortcuts
 │   └── widgets/               # Android Home Widget update service
@@ -138,26 +200,26 @@ lib/
 
 ---
 
-## 🤖 Smart Input AI Pipeline
+## 🧠 Smart Input & AI Engine
 
-The Smart Input system processes natural language text in milliseconds through a hierarchical fallback chain:
+Sakuin processes natural language input through a local-first fallback chain, and routes conversational Q&A / multi-item logging to either **Gemma 4 (Offline)** or your chosen **BYOK Cloud** model:
 
-```
+```text
 [ User Input Text ]
         │
         ▼
 ┌─────────────────────────────────┐
-│ Level 1: Indonesian Regex Engine│ ──► Success (95% instant matches: "25rb", "1.5jt", "goceng")
+│ Level 1: Indonesian Regex Engine│ ──► Instant match ("25rb", "1.5jt", "goceng")
 └─────────────────────────────────┘
         │ Fallback
         ▼
 ┌─────────────────────────────────┐
-│ Level 2: Naive Bayes Classifier │ ──► Categorizes context based on past transaction history
+│ Level 2: Naive Bayes Classifier │ ──► Predicts category from past history
 └─────────────────────────────────┘
         │ Fallback
         ▼
 ┌─────────────────────────────────┐
-│ Level 3: Gemma Local LLM        │ ──► Complex multi-sentence context parsing
+│ Level 3: Dual AI Engine         │ ──► Local Gemma 4 E2B/E4B OR BYOK Cloud
 └─────────────────────────────────┘
 ```
 
@@ -187,8 +249,9 @@ dart run build_runner build --delete-conflicting-outputs
 flutter run
 ```
 
-### 4. Run Test Suite
+### 4. Run Test Suite & Analyzer
 ```bash
+flutter analyze
 flutter test
 ```
 
@@ -196,23 +259,24 @@ flutter test
 
 ## 📖 Documentation
 
-Comprehensive architecture, design specifications, and security practices can be found in [`/docs`](docs/):
+Comprehensive architecture, design specifications, and security practices live in [`/docs`](docs/):
 
 | Document | Description |
 | :--- | :--- |
-| 📐 [**Architecture Guide**](docs/ARCHITECTURE.md) | In-depth Clean Architecture, DAO pattern, and Riverpod lifecycle rules |
+| 📐 [**Architecture Guide**](docs/ARCHITECTURE.md) | Clean Architecture, DAO pattern, and Riverpod 2.x lifecycle rules |
 | 📋 [**Product Requirements (PRD)**](docs/PRD.md) | Feature matrix, user personas, and Indonesian fintech context |
-| 🎨 [**Design System**](docs/DESIGN.md) | PennywiseAI design tokens, color palettes, and motion guidelines |
-| 🛡️ [**Security & Privacy**](docs/SECURITY.md) | Local SQLite encryption, data validation, and zero-leakage policies |
-| 🧪 [**Testing Strategy**](docs/TESTING.md) | Unit tests, DAO integration tests, and parser test suites |
-| 🚀 [**Deployment Guide**](docs/DEPLOYMENT.md) | Release signing, Proguard rules, and CI/CD deployment instructions |
+| 🎨 [**Design System**](docs/DESIGN.md) | V2-B & Cobalt Hero tokens, Selective Liquid Glass, and WCAG AA specs |
+| 🗺️ [**UI/UX Implementation Plan**](docs/ui-ux-implementation-plan.md) | Phased redesign & BYOK rollout blueprint |
+| 🛡️ [**Security & Privacy**](docs/SECURITY.md) | Local SQLite storage, encrypted BYOK keys, and data validation |
+| 🧪 [**Testing Strategy**](docs/TESTING.md) | Unit tests, widget tests, DAO tests, and ARTEMIS visual QA |
+| 🚀 [**Deployment Guide**](docs/DEPLOYMENT.md) | Release signing, Proguard rules, and CI/CD instructions |
 
 ---
 
 ## 🤝 Contributing
 
 Contributions, issues, and feature requests are welcome!
-Feel free to check [issues page](https://github.com/NaufalSaputraa/Sakuin/issues).
+Feel free to check the [issues page](https://github.com/NaufalSaputraa/Sakuin/issues).
 
 ---
 

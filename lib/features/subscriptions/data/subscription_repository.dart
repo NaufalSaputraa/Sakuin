@@ -70,6 +70,32 @@ class SubscriptionRepository implements SubscriptionRepositoryInterface {
   }
 
   @override
+  Future<Result<bool, AppError>> updateSubscription(SubscriptionModel subscription) async {
+    try {
+      final updated = await _db.subscriptionDao.updateSubscription(
+        SubscriptionEntry(
+          id: subscription.id,
+          merchant: subscription.merchant,
+          normalizedKey: subscription.normalizedKey,
+          amount: subscription.amount,
+          period: subscription.period,
+          categoryId: subscription.categoryId,
+          firstSeen: subscription.firstSeen,
+          lastSeen: subscription.lastSeen,
+          occurrenceCount: subscription.occurrenceCount,
+          confidence: subscription.confidence,
+          isActive: subscription.isActive,
+          isConfirmed: subscription.isConfirmed,
+          createdAt: subscription.createdAt,
+        ),
+      );
+      return Success(updated);
+    } catch (e) {
+      return Failure(AppError.database(e.toString()));
+    }
+  }
+
+  @override
   Future<Result<bool, AppError>> setConfirmed(int id, bool confirmed) async {
     try {
       final updated = await _db.subscriptionDao.setConfirmed(id, confirmed);

@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../../../../core/widgets/shimmer_skeleton.dart';
 import '../domain/category_model.dart';
+import '../../budget/providers/budget_providers.dart';
+import '../../../core/utils/currency_formatter.dart';
+import 'widgets/category_budget_dialog.dart';
 import '../providers/category_providers.dart';
 import '../../../core/utils/result.dart';
 
@@ -255,6 +258,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> with Single
 
                             if (scaffoldContext.mounted) {
                               Navigator.of(scaffoldContext).pop();
+                              ScaffoldMessenger.of(scaffoldContext).showSnackBar(
+                                SnackBar(
+                                  content: Text('categories.saved_snack'.tr(namedArgs: {'name': name})),
+                                ),
+                              );
                             }
                           } catch (e) {
                             if (scaffoldContext.mounted) {
@@ -312,6 +320,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> with Single
                   ref.invalidate(expenseCategoriesProvider);
                   ref.invalidate(incomeCategoriesProvider);
                   ref.invalidate(allCategoriesProvider);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('categories.deleted_snack'.tr(namedArgs: {'name': cat.name}))),
+                    );
+                  }
                 }
               },
             ),
@@ -330,6 +343,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> with Single
                   ref.invalidate(expenseCategoriesProvider);
                   ref.invalidate(incomeCategoriesProvider);
                   ref.invalidate(allCategoriesProvider);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('categories.deleted_snack'.tr(namedArgs: {'name': cat.name}))),
+                    );
+                  }
                 }
               },
             ),
@@ -352,18 +370,39 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> with Single
   }
 }
 
-class _CategoryList extends StatelessWidget {
+class _CategoryList extends ConsumerWidget {
   final List<CategoryModel> categories;
   final Function(CategoryModel) onDelete;
 
   const _CategoryList({required this.categories, required this.onDelete});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
 
     if (categories.isEmpty) {
-      return Center(child: Text('categories.empty'.tr()));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.category_outlined,
+                size: 48,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.35),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'categories.empty'.tr(),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     return ListView.separated(
@@ -373,23 +412,99 @@ class _CategoryList extends StatelessWidget {
       itemBuilder: (context, index) {
         final cat = categories[index];
         final color = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
+        final localeCode = context.locale.languageCode;
+        final primaryName = cat.localizedName(localeCode);
+        final secondaryName = localeCode == 'id'
+            ? (cat.name != primaryName ? cat.name : null)
+            : (cat.nameId != null && cat.nameId != primaryName ? cat.nameId : null);
 
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: color.withValues(alpha: 0.15),
             child: Text(cat.icon, style: const TextStyle(fontSize: 18)),
           ),
-          title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: cat.nameId != null && cat.nameId != cat.name
-              ? Text(cat.nameId!, style: theme.textTheme.bodySmall)
-              : null,
-          trailing: cat.isDefault
-              ? Chip(
+          title: Text(primaryName, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Builder(
+            builder: (ctx) {
+              final budgetMap = ref.watch(categoryBudgetsMapProvider);
+              final spendingMap = ref.watch(currentMonthCategorySpendingProvider);
+              final budget = budgetMap[cat.id];
+              final spent = spendingMap[cat.id] ?? 0.0;
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (secondaryName != null)
+                    Text(secondaryName, style: theme.textTheme.bodySmall),
+                  if (!cat.isIncome) ...[
+                    const SizedBox(height: 4),
+                    if (budget != null) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: budget.amount > 0 ? (spent / budget.amount).clamp(0.0, 1.0) : 0.0,
+                                minHeight: 4,
+                                backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  spent > budget.amount ? theme.colorScheme.error : color,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${RupiahFormatter.format(spent)} / ${RupiahFormatter.format(budget.amount)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: spent > budget.amount ? theme.colorScheme.error : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      Text(
+                        'category_budget.no_budget'.tr(),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
+              );
+            },
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!cat.isIncome)
+                IconButton(
+                  tooltip: 'category_budget.set_budget'.tr(),
+                  icon: Icon(
+                    Icons.account_balance_wallet_outlined,
+                    color: ref.watch(categoryBudgetsMapProvider).containsKey(cat.id)
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                    size: 20,
+                  ),
+                  onPressed: () {
+                    final budget = ref.read(categoryBudgetsMapProvider)[cat.id];
+                    CategoryBudgetDialog.show(context, category: cat, currentBudget: budget);
+                  },
+                ),
+              if (cat.isDefault)
+                Chip(
                   label: Text('categories.default_badge'.tr(), style: const TextStyle(fontSize: 11)),
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                 )
-              : IconButton(
+              else
+                IconButton(
                   icon: Icon(Icons.delete_outline_rounded, color: theme.colorScheme.error, size: 20),
                   onPressed: () {
                     showDialog(
@@ -403,6 +518,7 @@ class _CategoryList extends StatelessWidget {
                             child: Text('common.cancel'.tr()),
                           ),
                           FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
                             onPressed: () {
                               Navigator.of(ctx).pop();
                               onDelete(cat);
@@ -414,6 +530,8 @@ class _CategoryList extends StatelessWidget {
                     );
                   },
                 ),
+            ],
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(

@@ -6,6 +6,11 @@ import 'package:sakuin_app/features/transactions/data/transaction_repository.dar
 import 'package:sakuin_app/features/transactions/domain/transaction_model.dart';
 import 'package:sakuin_app/features/categories/data/category_repository.dart';
 import 'package:sakuin_app/features/chat/data/chat_repository.dart';
+import 'package:sakuin_app/features/debts/data/debt_repository.dart';
+import 'package:sakuin_app/features/debts/domain/debt_model.dart';
+import 'package:sakuin_app/features/mutations/data/pending_mutation_repository.dart';
+import 'package:sakuin_app/features/subscriptions/data/subscription_repository.dart';
+import 'package:sakuin_app/features/subscriptions/domain/subscription_model.dart';
 
 void main() {
   late AppDatabase db;
@@ -13,6 +18,9 @@ void main() {
   late TransactionRepository txRepo;
   late CategoryRepository categoryRepo;
   late ChatRepository chatRepo;
+  late PendingMutationRepository mutationRepo;
+  late DebtRepository debtRepo;
+  late SubscriptionRepository subRepo;
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
@@ -20,6 +28,9 @@ void main() {
     txRepo = TransactionRepository(db);
     categoryRepo = CategoryRepository(db);
     chatRepo = ChatRepository(db);
+    mutationRepo = PendingMutationRepository(db);
+    debtRepo = DebtRepository(db);
+    subRepo = SubscriptionRepository(db);
   });
 
   tearDown(() async {
@@ -165,6 +176,85 @@ void main() {
       await chatRepo.clearHistory();
       final listCleared = await chatRepo.getMessages();
       expect(listCleared.isEmpty, isTrue);
+    });
+
+    test('PendingMutationRepository inserts, watches, and updates status', () async {
+      final addRes = await mutationRepo.addPending(
+        packageName: 'com.bca',
+        sourceTitle: 'BCA Mobile',
+        rawText: 'Transfer Rp 50.000 ke GoPay berhasil',
+        parsedTitle: 'Transfer GoPay',
+        parsedAmount: 50000.0,
+        parsedType: 'expense',
+        parsedWalletProvider: 'gopay',
+      );
+      expect(addRes.isSuccess, isTrue);
+
+      final pendingList = await mutationRepo.watchPending().first;
+      expect(pendingList.length, 1);
+      expect(pendingList.first.parsedAmount, 50000.0);
+
+      await mutationRepo.updateStatus(pendingList.first.id, 'recorded');
+      final afterRecord = await mutationRepo.watchPending().first;
+      expect(afterRecord.isEmpty, isTrue);
+    });
+
+    test('DebtRepository tracks partial payments and auto-settles', () async {
+      final now = DateTime.now();
+      final debtId = await debtRepo.createDebt(
+        DebtModel(
+          id: 0,
+          personName: 'Budi',
+          debtType: DebtType.payable,
+          totalAmount: 200000.0,
+          paidAmount: 0.0,
+          isSettled: false,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      expect(debtId, greaterThan(0));
+
+      await debtRepo.recordPayment(debtId: debtId, amount: 75000.0);
+      var updated = await debtRepo.getDebtById(debtId);
+      expect(updated!.paidAmount, 75000.0);
+      expect(updated.isSettled, isFalse);
+
+      await debtRepo.recordPayment(debtId: debtId, amount: 125000.0);
+      updated = await debtRepo.getDebtById(debtId);
+      expect(updated!.paidAmount, 200000.0);
+      expect(updated.isSettled, isTrue);
+    });
+
+    test('SubscriptionRepository updates manual subscription fields', () async {
+      final now = DateTime.now();
+      final upsertRes = await subRepo.upsert(
+        SubscriptionModel(
+          id: 0,
+          merchant: 'WiFi Kos',
+          normalizedKey: 'wifi_kos',
+          amount: 150000.0,
+          period: 'monthly',
+          firstSeen: now,
+          lastSeen: now,
+          occurrenceCount: 1,
+          confidence: 1.0,
+          isActive: true,
+          isConfirmed: true,
+          createdAt: now,
+        ),
+      );
+      expect(upsertRes.isSuccess, isTrue);
+      final id = upsertRes.valueOrNull!;
+      final saved = (await subRepo.getById(id)).valueOrNull!;
+      final updRes = await subRepo.updateSubscription(
+        saved.copyWith(amount: 175000.0, occurrenceCount: 2),
+      );
+      expect(updRes.isSuccess, isTrue);
+
+      final reloaded = (await subRepo.getById(id)).valueOrNull!;
+      expect(reloaded.amount, 175000.0);
+      expect(reloaded.occurrenceCount, 2);
     });
   });
 }

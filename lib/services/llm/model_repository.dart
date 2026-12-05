@@ -132,6 +132,8 @@ class ModelRepository {
   /// Starts the model download. Reports progress in bytes via [onProgress].
   /// Returns a [Result] so callers can surface specific failures
   /// (insufficient space, network, cancelled, hash mismatch).
+  /// Starts or resumes the model download using HTTP Range requests.
+  /// Reports progress in bytes via [onProgress].
   Future<Result<void, AppError>> startDownload({
     required void Function(int receivedBytes, int totalBytes) onProgress,
   }) async {
@@ -139,31 +141,96 @@ class ModelRepository {
     _emit(ModelState.downloading);
     _cancelToken = CancelToken();
 
+    IOSink? fileSink;
     try {
       final path = await getModelPath();
-      await _dio.download(
-        ModelDownloadConfig.modelUrl,
-        path,
-        cancelToken: _cancelToken,
-        onReceiveProgress: (received, total) {
-          onProgress(received, total < 0 ? 0 : total);
-        },
+      final partPath = '$path.download';
+      final partFile = File(partPath);
+
+      int existingBytes = 0;
+      if (await partFile.exists()) {
+        existingBytes = await partFile.length();
+      }
+
+      final options = Options(
+        responseType: ResponseType.stream,
+        headers: existingBytes > 0 ? {'Range': 'bytes=$existingBytes-'} : null,
       );
+
+      final response = await _dio.get<ResponseBody>(
+        ModelDownloadConfig.modelUrl,
+        options: options,
+        cancelToken: _cancelToken,
+      );
+
+      final statusCode = response.statusCode ?? 200;
+      final isPartial = statusCode == 206;
+
+      // If server does not accept Range, start afresh; otherwise append
+      final mode = (isPartial && existingBytes > 0) ? FileMode.append : FileMode.write;
+      fileSink = partFile.openWrite(mode: mode);
+
+      int currentDownloaded = (isPartial && existingBytes > 0) ? existingBytes : 0;
+      int totalBytes = 0;
+      final contentLengthHeader = response.headers.value(Headers.contentLengthHeader);
+      if (contentLengthHeader != null) {
+        final cl = int.tryParse(contentLengthHeader) ?? 0;
+        totalBytes = isPartial ? (cl + existingBytes) : cl;
+      }
+
+      onProgress(currentDownloaded, totalBytes > 0 ? totalBytes : currentDownloaded);
+
+      final stream = response.data?.stream;
+      if (stream == null) {
+        await fileSink.close();
+        fileSink = null;
+        _lastError = 'Empty response body';
+        _emit(ModelState.error);
+        return Failure(AppError.parse('Download failed: Empty response'));
+      }
+
+      await for (final chunk in stream) {
+        fileSink.add(chunk);
+        currentDownloaded += chunk.length;
+        onProgress(currentDownloaded, totalBytes > 0 ? totalBytes : currentDownloaded);
+      }
+
+      await fileSink.flush();
+      await fileSink.close();
+      fileSink = null;
+
+      // Rename completed temp file to final destination
+      final finalFile = File(path);
+      if (await finalFile.exists()) {
+        await finalFile.delete();
+      }
+      await partFile.rename(path);
+
       return await finalizeDownloadedModel();
     } on DioException catch (e) {
+      if (fileSink != null) {
+        try {
+          await fileSink.close();
+        } catch (_) {}
+      }
       if (e.type == DioExceptionType.cancel) {
         _emit(ModelState.notDownloaded);
-        return Failure(AppError.validation('Download cancelled'));
+        return Failure(AppError.validation('Download paused'));
       }
       if (_isInsufficientSpace(e)) {
         _lastError = 'llm.insufficientSpace';
         _emit(ModelState.error);
         return Failure(AppError.validation('llm.insufficientSpace'));
       }
-      _lastError = e.message ?? 'Download failed';
+      _lastError = e.message ?? 'Download interrupted';
       _emit(ModelState.error);
-      return Failure(AppError.parse('Download failed: ${e.message}'));
+      return Failure(AppError.parse('Download interrupted: ${e.message}'));
     } on FileSystemException catch (e) {
+      if (fileSink != null) {
+        try {
+          await fileSink.close();
+        } catch (_) {}
+      }
       if (_isInsufficientSpace(e)) {
         _lastError = 'llm.insufficientSpace';
         _emit(ModelState.error);
@@ -173,6 +240,11 @@ class ModelRepository {
       _emit(ModelState.error);
       return Failure(AppError.parse('Download failed: ${e.message}'));
     } catch (e) {
+      if (fileSink != null) {
+        try {
+          await fileSink.close();
+        } catch (_) {}
+      }
       _lastError = e.toString();
       _emit(ModelState.error);
       return Failure(AppError.parse('Download failed: $e'));

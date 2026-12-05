@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
-import '../../../core/utils/currency_formatter.dart';
+import '../../../core/providers/privacy_provider.dart';
 import '../../../core/widgets/error_state_card.dart';
+import '../../transactions/domain/transaction_model.dart';
+import '../../transactions/providers/transaction_providers.dart';
 import '../providers/goal_providers.dart';
 import 'widgets/goal_card.dart';
 import 'widgets/goal_form_sheet.dart';
 import 'widgets/add_funds_dialog.dart';
+import 'widgets/goal_celebration_dialog.dart';
 
 class GoalsScreen extends ConsumerWidget {
   const GoalsScreen({super.key});
@@ -16,6 +19,7 @@ class GoalsScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final goalsAsync = ref.watch(watchGoalsProvider);
+    final isHidden = ref.watch(hideBalanceProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -96,14 +100,17 @@ class GoalsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          RupiahFormatter.format(totalCurrent),
+                          formatPrivateRupiah(totalCurrent, isHidden: isHidden),
                           style: theme.textTheme.headlineMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'dari total target ${RupiahFormatter.format(totalTarget)} (${goals.length} target)',
+                          'goals.summary_target'.tr(namedArgs: {
+                            'target': formatPrivateRupiah(totalTarget, isHidden: isHidden),
+                            'count': '${goals.length}',
+                          }),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -137,37 +144,64 @@ class GoalsScreen extends ConsumerWidget {
                           goal: goal,
                           onTap: () => GoalFormSheet.show(context, goal: goal),
                           onAddFunds: () async {
-                            final val = await AddFundsDialog.show(
+                            final res = await AddFundsDialog.show(
                               context,
                               goal: goal,
                               actionType: FundActionType.add,
                             );
-                            if (val != null) {
+                            if (res != null) {
+                              final wasCompleted = goal.isCompleted || goal.progress >= 1.0;
                               await ref.read(goalNotifierProvider.notifier).addFunds(
                                     goalId: goal.id,
-                                    amount: val,
+                                    amount: res.amount,
                                   );
+                              if (res.syncToWallet && res.walletId != null) {
+                                await ref.read(transactionActionsProvider.notifier).createTransaction(
+                                      walletId: res.walletId!,
+                                      amount: res.amount,
+                                      transactionType: TransactionType.expense,
+                                      title: '${goal.icon} ${goal.name}',
+                                      sourceInput: 'goal_sync',
+                                    );
+                              }
+                              final updated = goal.copyWith(
+                                currentAmount: goal.currentAmount + res.amount,
+                              );
+                              final isNowCompleted = (goal.currentAmount + res.amount) >= goal.targetAmount;
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('goals.funds_added'.tr()),
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
+                                if (!wasCompleted && isNowCompleted) {
+                                  await GoalCelebrationDialog.show(context, updated);
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('goals.funds_added'.tr()),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
                               }
                             }
                           },
                           onWithdraw: () async {
-                            final val = await AddFundsDialog.show(
+                            final res = await AddFundsDialog.show(
                               context,
                               goal: goal,
                               actionType: FundActionType.withdraw,
                             );
-                            if (val != null) {
+                            if (res != null) {
                               await ref.read(goalNotifierProvider.notifier).withdrawFunds(
                                     goalId: goal.id,
-                                    amount: val,
+                                    amount: res.amount,
                                   );
+                              if (res.syncToWallet && res.walletId != null) {
+                                await ref.read(transactionActionsProvider.notifier).createTransaction(
+                                      walletId: res.walletId!,
+                                      amount: res.amount,
+                                      transactionType: TransactionType.income,
+                                      title: '${goal.icon} ${goal.name}',
+                                      sourceInput: 'goal_sync',
+                                    );
+                              }
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(

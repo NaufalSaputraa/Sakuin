@@ -34,7 +34,37 @@ void main() {
 
       // Should complete gracefully without error
       await expectLater(
-        service.scheduleSubscriptionReminders([inactiveSub]),
+        service.scheduleSubscriptionReminders([inactiveSub], localeCode: 'en'),
+        completes,
+      );
+      await expectLater(
+        service.scheduleSubscriptionReminders([inactiveSub], localeCode: 'id'),
+        completes,
+      );
+    });
+
+    test('cancelSubscriptionReminders and scheduleDailyReview handle non-mobile platforms gracefully', () async {
+      final sub = SubscriptionModel(
+        id: 2,
+        merchant: 'Netflix',
+        normalizedKey: 'netflix',
+        amount: 120000,
+        period: 'monthly',
+        firstSeen: DateTime(2026, 1, 1),
+        lastSeen: DateTime(2026, 2, 1),
+        occurrenceCount: 2,
+        confidence: 0.95,
+        isActive: true,
+        isConfirmed: true,
+        createdAt: DateTime(2026, 1, 1),
+      );
+
+      await expectLater(
+        service.cancelSubscriptionReminders([sub]),
+        completes,
+      );
+      await expectLater(
+        service.scheduleDailyReview(localeCode: 'en'),
         completes,
       );
     });

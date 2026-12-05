@@ -1,10 +1,13 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import '../../../../core/utils/currency_formatter.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../../core/theme/sakuin_theme_colors.dart';
 import '../../../../core/utils/extensions.dart';
-import '../../../../core/theme/color_schemes.dart';
+import '../../../../core/widgets/error_state_card.dart';
+import '../../../../core/widgets/sakuin_money_text.dart';
+import '../../../../core/widgets/sakuin_state_views.dart';
 import '../../../../core/widgets/shimmer_skeleton.dart';
 import '../../../transactions/domain/transaction_model.dart';
 import '../../../transactions/presentation/quick_entry_sheet.dart';
@@ -21,6 +24,8 @@ class RecentTransactionsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final colors = context.sakuinColors;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final transactionsAsync = ref.watch(recentTransactionsProvider);
 
     return Column(
@@ -31,11 +36,28 @@ class RecentTransactionsSection extends ConsumerWidget {
           children: [
             Text(
               'home.recent_transactions'.tr(),
-              style: theme.textTheme.headlineMedium,
+              style: theme.textTheme.titleLarge,
             ),
-            TextButton(
-              onPressed: onViewAllTap,
-              child: Text('home.view_all'.tr()),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'tx_search.title'.tr(),
+                  icon: Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: colors.textSecondary,
+                  ),
+                  onPressed: () => context.push('/search-transactions'),
+                ),
+                TextButton(
+                  onPressed: onViewAllTap,
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.accentPrimary,
+                  ),
+                  child: Text('home.view_all'.tr()),
+                ),
+              ],
             ),
           ],
         ),
@@ -45,57 +67,40 @@ class RecentTransactionsSection extends ConsumerWidget {
             if (transactions.isEmpty) {
               return Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-                  ),
+                  color: colors.bgSurface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: colors.borderHairline, width: 1),
                 ),
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.receipt_long_rounded,
-                      size: 40,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'home.empty_transactions'.tr(),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'home.empty_transactions_cta'.tr(),
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                child: SakuinEmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'home.empty_transactions'.tr(),
+                  subtitle: 'home.empty_transactions_cta'.tr(),
                 ),
               );
             }
 
+            final visibleCount =
+                transactions.length > 5 ? 5 : transactions.length;
             return Container(
               decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-                ),
+                color: colors.bgSurface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: colors.borderHairline, width: 1),
               ),
               child: ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: transactions.length > 5 ? 5 : transactions.length,
+                itemCount: visibleCount,
                 separatorBuilder: (_, _) => Divider(
                   height: 1,
                   indent: 64,
-                  color: theme.colorScheme.outlineVariant,
+                  color: colors.borderHairline,
                 ),
                 itemBuilder: (context, index) {
-                  final tx = transactions[index];
-                  return _TransactionTile(tx: tx)
+                  final tile = _TransactionTile(tx: transactions[index]);
+                  if (disableAnimations) return tile;
+                  return tile
                       .animate()
                       .fadeIn(delay: Duration(milliseconds: index * 40))
                       .slideY(begin: 0.05, end: 0);
@@ -103,9 +108,10 @@ class RecentTransactionsSection extends ConsumerWidget {
               ),
             );
           },
-          loading: () => const ShimmerLoadingSection(section: ShimmerSection.recentTransactions),
-          error: (err, _) => Center(
-            child: Text('Error loading transactions: $err'),
+          loading: () =>
+              const ShimmerLoadingSection(section: ShimmerSection.recentTransactions),
+          error: (_, _) => ErrorStateCard(
+            onRetry: () => ref.invalidate(recentTransactionsProvider),
           ),
         ),
       ],
@@ -124,7 +130,7 @@ class _TransactionTile extends ConsumerWidget {
       builder: (dialogContext) => AlertDialog(
         title: Text('common.delete'.tr()),
         content: Text(
-          'smartRules.delete_confirm_message'.tr(namedArgs: {'name': tx.title}),
+          'common.delete_confirm'.tr(namedArgs: {'name': tx.title}),
         ),
         actions: [
           TextButton(
@@ -144,15 +150,22 @@ class _TransactionTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final colors = context.sakuinColors;
     final isIncome = tx.isIncome;
     final isTransfer = tx.isTransfer;
 
-    final isDark = theme.brightness == Brightness.dark;
     final amountColor = isIncome
-        ? (isDark ? SakuinColors.darkIncome : SakuinColors.lightIncome)
-        : (isTransfer
-            ? (isDark ? SakuinColors.darkSecondary : SakuinColors.lightSecondary)
-            : (isDark ? SakuinColors.darkExpense : SakuinColors.lightExpense));
+        ? colors.income
+        : (isTransfer ? colors.accentPrimary : colors.expense);
+    final iconBg = isIncome
+        ? colors.incomeBg
+        : (isTransfer ? colors.accentContainer : colors.expenseBg);
+    final iconFg = isIncome
+        ? colors.income
+        : (isTransfer ? colors.accentOnContainer : colors.expense);
+    final iconData = isIncome
+        ? Icons.south_west_rounded
+        : (isTransfer ? Icons.swap_horiz_rounded : Icons.north_east_rounded);
 
     final prefix = isIncome ? '+' : (isTransfer ? '' : '-');
 
@@ -162,8 +175,8 @@ class _TransactionTile extends ConsumerWidget {
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
-        color: theme.colorScheme.error,
-        child: Icon(Icons.delete_outline_rounded, color: theme.colorScheme.onError),
+        color: colors.expense,
+        child: Icon(Icons.delete_outline_rounded, color: colors.sealOnPrimary),
       ),
       confirmDismiss: (_) => _confirmDelete(context, tx),
       onDismissed: (_) {
@@ -172,31 +185,34 @@ class _TransactionTile extends ConsumerWidget {
       child: ListTile(
         onTap: () => QuickEntrySheet.show(context, transaction: tx),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: CircleAvatar(
-          radius: 20,
-          backgroundColor: (tx.categoryColor?.toColor() ?? theme.colorScheme.primary)
-              .withValues(alpha: 0.15),
-          child: Text(
-            tx.categoryIcon ?? (isIncome ? '💰' : '🛒'),
-            style: const TextStyle(fontSize: 18),
+        leading: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: iconBg,
+            borderRadius: BorderRadius.circular(10),
           ),
+          child: Icon(iconData, size: 18, color: iconFg),
         ),
         title: Text(
           tx.title,
-          style: theme.textTheme.titleMedium,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Text(
-          '${tx.walletName ?? 'Wallet'} • ${tx.transactionDate.toFormattedTime()}',
-          style: theme.textTheme.bodySmall,
+          '${tx.walletName ?? 'Wallet'} · ${tx.transactionDate.toFormattedTime()}',
+          style: theme.textTheme.bodySmall?.copyWith(color: colors.textMuted),
         ),
-        trailing: Text(
-          '$prefix${RupiahFormatter.format(tx.amount)}',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: amountColor,
-          ),
+        trailing: SakuinMoneyText(
+          amount: tx.amount,
+          signPrefix: prefix,
+          color: amountColor,
+          symbolColor: amountColor.withValues(alpha: 0.78),
+          fontSize: 14,
+          respectPrivacy: true,
         ),
       ),
     );

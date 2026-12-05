@@ -4,18 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:go_router/go_router.dart';
 import '../domain/chat_message_model.dart';
+import '../../../core/providers/navigation_providers.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../budget/providers/budget_providers.dart';
 import '../../categories/domain/category_model.dart';
 import '../../categories/providers/category_providers.dart';
+import '../../transactions/presentation/quick_entry_sheet.dart';
 import '../../transactions/providers/transaction_providers.dart';
 import '../../wallets/domain/wallet_model.dart';
 import '../../wallets/providers/wallet_providers.dart';
+import '../../../core/routing/app_router.dart';
+import '../../../core/theme/sakuin_theme_colors.dart';
+import '../../../core/theme/typography.dart';
+import '../../../services/llm/byok_chat_service.dart';
+import '../../../services/ml/parsed_transaction.dart';
 import '../../../services/ml/text_parser_service.dart';
 import '../../../services/llm/model_repository.dart';
+import '../../settings/domain/ai_provider_config.dart';
+import '../../settings/providers/ai_config_provider.dart';
 import '../providers/chat_providers.dart';
 import '../providers/gemma_chat_provider.dart';
+import 'widgets/chat_batch_preview_card.dart';
+import 'widgets/chat_markdown_text.dart';
 
 class AiChatScreen extends ConsumerStatefulWidget {
   const AiChatScreen({super.key});
@@ -28,6 +39,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isTyping = false;
+  bool _isSavingBatch = false;
+  List<ParsedTransaction> _pendingBatch = [];
 
   @override
   void dispose() {
@@ -87,109 +100,201 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final remainingBudget = limit - expense;
     final isEng = _isEnglish(text);
 
-    // 2. Action Intent: Record Expenses
+    // 2. Action Intent: Parse & preview before saving
     if (_isActionIntent(text)) {
       final parser = ref.read(textParserServiceProvider);
-      final wallets = ref.read(allWalletsProvider).asData?.value ?? <WalletModel>[];
-      final categories = ref.read(allCategoriesProvider).asData?.value ?? <CategoryModel>[];
-
       final batchResults = await parser.parseBatchText(text: text);
+      final validItems = batchResults
+          .where((item) => item.amount != null && item.amount! > 0)
+          .toList();
 
-      final createdTitles = <String>[];
-      double totalBatch = 0.0;
-
-      for (final item in batchResults) {
-        if (item.amount == null || item.amount! <= 0) continue;
-
-        int? walletId;
-        if (item.walletProvider != null) {
-          final match = wallets.where((w) {
-            if (item.walletProvider == 'physical') return w.isPhysical;
-            return w.provider == item.walletProvider;
-          }).firstOrNull;
-          if (match != null) walletId = match.id;
+      if (validItems.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _pendingBatch = validItems;
+            _isTyping = false;
+          });
         }
-        walletId ??= (wallets.isNotEmpty ? wallets.first.id : 1);
-
-        int? categoryId;
-        if (item.categoryKey != null) {
-          final match = categories.where((c) => c.key == item.categoryKey).firstOrNull;
-          if (match != null) categoryId = match.id;
-        }
-
-        final res = await ref.read(transactionActionsProvider.notifier).createTransaction(
-          walletId: walletId,
-          categoryId: categoryId,
-          amount: item.amount!,
-          transactionType: item.transactionType,
-          title: item.title,
-          merchant: (item.merchant?.trim().isNotEmpty ?? false)
-              ? item.merchant!.trim()
-              : item.title,
-          sourceInput: 'ai_chat',
-          rawInput: item.rawInput,
-        );
-
-        if (res.isSuccess) {
-          createdTitles.add('• ${item.title}: ${RupiahFormatter.format(item.amount!)}');
-          totalBatch += item.amount!;
-        }
-      }
-
-      if (createdTitles.isNotEmpty) {
-        await HapticFeedback.mediumImpact();
-        String reply;
-        if (isEng) {
-          reply = '✅ **Successfully recorded ${createdTitles.length} transaction(s)** (Total: **${RupiahFormatter.format(totalBatch)}**):\n\n${createdTitles.join("\n")}\n\nYour balance and budget limits have been updated.';
-        } else {
-          reply = '✅ **Berhasil mencatat ${createdTitles.length} transaksi** (Total: **${RupiahFormatter.format(totalBatch)}**):\n\n${createdTitles.join("\n")}\n\nSaldo dompet dan anggaran bulananmu telah diperbarui.';
-        }
-
-        await chatRepo.addMessage(content: reply, isUser: false);
-        if (mounted) setState(() => _isTyping = false);
         _scrollToBottom();
         return;
       }
     }
 
-    // 3. Conversational: use on-device Gemma if READY, else rule-based fallback.
+    // 3. Conversational: use BYOK Cloud if configured, else on-device Gemma if READY, else rule-based fallback.
     String response;
-    final modelState = ref.read(gemmaChatNotifierProvider).modelState;
-    if (modelState == ModelState.ready) {
-      final financialContext = _buildFinancialContext(
-        totalBalance: totalBalance,
-        income: income,
-        expense: expense,
-        limit: limit,
-        remainingBudget: remainingBudget,
-      );
-      final gemma = ref.read(gemmaChatNotifierProvider.notifier);
-      final reply = await gemma.generate(userPrompt: text, financialContext: financialContext);
-      response = reply.isNotEmpty
-          ? reply
-          : _ruleBasedResponse(
-              text: text,
-              isEng: isEng,
-              totalBalance: totalBalance,
-              income: income,
-              expense: expense,
-              limit: limit,
-              remainingBudget: remainingBudget,
-            );
+    final aiConfig = ref.read(aiConfigProvider);
+    final financialContext = _buildFinancialContext(
+      totalBalance: totalBalance,
+      income: income,
+      expense: expense,
+      limit: limit,
+      remainingBudget: remainingBudget,
+    );
+
+    if (aiConfig.engineMode == AiEngineMode.byok && aiConfig.hasApiKey) {
+      final byokService = ref.read(byokChatServiceProvider);
+      final apiKey = await byokService.readApiKey(aiConfig.provider);
+      if (apiKey != null && apiKey.isNotEmpty) {
+        final byokResult = await byokService.generateReply(
+          config: aiConfig,
+          apiKey: apiKey,
+          userPrompt: text,
+          financialContext: financialContext,
+        );
+        response = byokResult.when(
+          success: (res) => res.text,
+          failure: (_) => _ruleBasedResponse(
+            text: text,
+            isEng: isEng,
+            totalBalance: totalBalance,
+            income: income,
+            expense: expense,
+            limit: limit,
+            remainingBudget: remainingBudget,
+          ),
+        );
+      } else {
+        response = _ruleBasedResponse(
+          text: text,
+          isEng: isEng,
+          totalBalance: totalBalance,
+          income: income,
+          expense: expense,
+          limit: limit,
+          remainingBudget: remainingBudget,
+        );
+      }
     } else {
-      response = _ruleBasedResponse(
-        text: text,
-        isEng: isEng,
-        totalBalance: totalBalance,
-        income: income,
-        expense: expense,
-        limit: limit,
-        remainingBudget: remainingBudget,
-      );
+      final modelState = ref.read(gemmaChatNotifierProvider).modelState;
+      if (modelState == ModelState.ready) {
+        final gemma = ref.read(gemmaChatNotifierProvider.notifier);
+        final reply = await gemma.generate(
+          userPrompt: text,
+          financialContext: financialContext,
+        );
+        response = reply.isNotEmpty
+            ? reply
+            : _ruleBasedResponse(
+                text: text,
+                isEng: isEng,
+                totalBalance: totalBalance,
+                income: income,
+                expense: expense,
+                limit: limit,
+                remainingBudget: remainingBudget,
+              );
+      } else {
+        response = _ruleBasedResponse(
+          text: text,
+          isEng: isEng,
+          totalBalance: totalBalance,
+          income: income,
+          expense: expense,
+          limit: limit,
+          remainingBudget: remainingBudget,
+        );
+      }
     }
 
     await chatRepo.addMessage(content: response, isUser: false);
     if (mounted) setState(() => _isTyping = false);
+    _scrollToBottom();
+  }
+
+  Future<void> _savePendingBatch() async {
+    if (_pendingBatch.isEmpty || _isSavingBatch) return;
+    setState(() => _isSavingBatch = true);
+
+    final wallets = (await ref.read(walletRepositoryProvider).getAll()).valueOrNull ?? <WalletModel>[];
+    final categories = (await ref.read(categoryRepositoryProvider).getAll()).valueOrNull ?? <CategoryModel>[];
+    final chatRepo = ref.read(chatRepositoryProvider);
+    final createdTitles = <String>[];
+    double totalBatch = 0.0;
+
+    for (final item in _pendingBatch) {
+      if (item.amount == null || item.amount! <= 0) continue;
+
+      int? walletId;
+      final targetProvider = item.walletProvider?.trim().toLowerCase();
+      if (targetProvider != null && targetProvider.isNotEmpty) {
+        final match = wallets.where((w) {
+          if (targetProvider == 'physical') return w.isPhysical;
+          if (targetProvider == 'digital') {
+            return w.walletType == 'digital' && w.parentId == null;
+          }
+          return w.provider?.toLowerCase() == targetProvider ||
+              w.name.toLowerCase() == targetProvider;
+        }).firstOrNull ??
+            (targetProvider == 'digital'
+                ? wallets.where((w) => w.walletType == 'digital').firstOrNull
+                : null);
+        if (match != null) walletId = match.id;
+      }
+      walletId ??= (wallets.isNotEmpty ? wallets.first.id : 1);
+
+      int? categoryId;
+      final targetCatKey = item.categoryKey?.trim().toLowerCase();
+      if (targetCatKey != null && targetCatKey.isNotEmpty) {
+        final match = categories
+            .where((c) => c.key.toLowerCase() == targetCatKey)
+            .firstOrNull;
+        if (match != null) categoryId = match.id;
+      }
+
+      final res = await ref.read(transactionActionsProvider.notifier).createTransaction(
+            walletId: walletId,
+            categoryId: categoryId,
+            amount: item.amount!,
+            transactionType: item.transactionType,
+            title: item.title,
+            merchant: (item.merchant?.trim().isNotEmpty ?? false)
+                ? item.merchant!.trim()
+                : item.title,
+            sourceInput: 'ai_chat',
+            rawInput: item.rawInput,
+          );
+
+      if (res.isSuccess) {
+        createdTitles.add('• ${item.title}: ${RupiahFormatter.format(item.amount!)}');
+        totalBatch += item.amount!;
+      }
+    }
+
+    if (createdTitles.isNotEmpty) {
+      await HapticFeedback.mediumImpact();
+      final isEng = mounted && context.locale.languageCode == 'en';
+      final reply = isEng
+          ? '✅ **Successfully recorded ${createdTitles.length} transaction(s)** (Total: **${RupiahFormatter.format(totalBatch)}**):\n\n${createdTitles.join("\n")}\n\nYour balance and budget limits have been updated.'
+          : '✅ **Berhasil mencatat ${createdTitles.length} transaksi** (Total: **${RupiahFormatter.format(totalBatch)}**):\n\n${createdTitles.join("\n")}\n\nSaldo dompet dan anggaran bulananmu telah diperbarui.';
+      await chatRepo.addMessage(content: reply, isUser: false);
+    }
+
+    if (mounted) {
+      setState(() {
+        _pendingBatch = [];
+        _isSavingBatch = false;
+      });
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _editPendingBatchItem(int index) async {
+    if (index < 0 || index >= _pendingBatch.length) return;
+    final item = _pendingBatch[index];
+    await QuickEntrySheet.show(context, initialParsed: item);
+    if (mounted) {
+      setState(() {
+        _pendingBatch = List<ParsedTransaction>.from(_pendingBatch)..removeAt(index);
+      });
+    }
+  }
+
+  Future<void> _cancelPendingBatch() async {
+    setState(() => _pendingBatch = []);
+    await ref.read(chatRepositoryProvider).addMessage(
+          content: 'chat.cancelled_batch'.tr(),
+          isUser: false,
+        );
     _scrollToBottom();
   }
 
@@ -271,7 +376,7 @@ Financial facts (absolute, do not contradict):
               await chatRepo.clearHistory();
               // Add fresh welcome message
               await chatRepo.addMessage(
-                content: 'Halo! Percakapan baru telah dimulai. Ada yang bisa saya bantu terkait keuangan atau pencatatan transaksimu?',
+                content: 'chat.welcome_reset'.tr(),
                 isUser: false,
               );
             },
@@ -288,6 +393,15 @@ Financial facts (absolute, do not contradict):
     final isDark = theme.brightness == Brightness.dark;
     final messagesAsync = ref.watch(chatMessagesStreamProvider);
     final modelState = ref.watch(gemmaChatNotifierProvider).modelState;
+    final aiConfig = ref.watch(aiConfigProvider);
+    final colors = context.sakuinColors;
+    final isByokActive =
+        aiConfig.engineMode == AiEngineMode.byok && aiConfig.hasApiKey;
+    final statusBadgeText = isByokActive
+        ? 'BYOK · ${aiConfig.selectedModelId}'
+        : 'Lokal · ${aiConfig.selectedLocalModelId}';
+    final wallets = ref.watch(allWalletsProvider).asData?.value ?? const <WalletModel>[];
+    final categories = ref.watch(allCategoriesProvider).asData?.value ?? const <CategoryModel>[];
 
     return Scaffold(
       appBar: AppBar(
@@ -295,26 +409,46 @@ Financial facts (absolute, do not contradict):
           children: [
             CircleAvatar(
               radius: 16,
-              backgroundColor: theme.colorScheme.primaryContainer,
-              child: Icon(Icons.auto_awesome_rounded, size: 18, color: theme.colorScheme.primary),
+              backgroundColor: colors.accentContainer,
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 18,
+                color: colors.accentOnContainer,
+              ),
             ),
             const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Sakuin AI', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                Text(
-                  'chat.ai_subtitle'.tr(),
-                  style: TextStyle(fontSize: 11, color: theme.colorScheme.primary, fontWeight: FontWeight.w600),
-                ),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Sakuin AI',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                  InkWell(
+                    onTap: () => context.push(AppRoutes.aiConfig),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Text(
+                      statusBadgeText,
+                      style: SakuinTypography.microIndex(colors.accentPrimary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.tune_rounded),
+            tooltip: 'ai_config.title'.tr(),
+            onPressed: () => context.push(AppRoutes.aiConfig),
+          ),
+          IconButton(
             icon: const Icon(Icons.delete_sweep_rounded),
-            tooltip: 'Hapus Riwayat Chat',
+            tooltip: 'chat.clear_tooltip'.tr(),
             onPressed: _showClearHistoryDialog,
           ),
         ],
@@ -322,7 +456,8 @@ Financial facts (absolute, do not contradict):
       body: SafeArea(
         child: Column(
           children: [
-            if (modelState != ModelState.ready) _ModelStatusBanner(state: modelState),
+            if (!isByokActive && modelState != ModelState.ready)
+              _ModelStatusBanner(state: modelState),
             // Quick Prompts Chips
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -330,23 +465,23 @@ Financial facts (absolute, do not contradict):
               child: Row(
                 children: [
                   _QuickPromptChip(
-                    text: '📝 Catatkan list belanja',
-                    onTap: () => _handleSend('Catatkan:\n1. Makan siang 30rb gopay\n2. Parkir 5rb cash\n3. Pulsa 50rb dana'),
+                    text: '📝 ${'chat.quick_log_list'.tr()}',
+                    onTap: () => _handleSend('chat.quick_log_prompt'.tr()),
                   ),
                   const SizedBox(width: 8),
                   _QuickPromptChip(
-                    text: '📊 Rekap keuangan',
-                    onTap: () => _handleSend('Rekap keuangan bulan ini'),
+                    text: '📊 ${'chat.quick_recap'.tr()}',
+                    onTap: () => _handleSend('chat.quick_recap_prompt'.tr()),
                   ),
                   const SizedBox(width: 8),
                   _QuickPromptChip(
-                    text: '💡 Nasihat & tips hemat',
-                    onTap: () => _handleSend('Beri aku saran dan tips hemat finansial'),
+                    text: '💡 ${'chat.quick_tips'.tr()}',
+                    onTap: () => _handleSend('chat.quick_tips_prompt'.tr()),
                   ),
                   const SizedBox(width: 8),
                   _QuickPromptChip(
-                    text: '🛡️ Status anggaran',
-                    onTap: () => _handleSend('Apakah anggaranku masih aman?'),
+                    text: '🛡️ ${'chat.quick_budget'.tr()}',
+                    onTap: () => _handleSend('chat.quick_budget_prompt'.tr()),
                   ),
                 ],
               ),
@@ -357,6 +492,9 @@ Financial facts (absolute, do not contradict):
             Expanded(
               child: messagesAsync.when(
                 data: (messages) {
+                  if (messages.isEmpty) {
+                    return _buildEmptyState(context, theme);
+                  }
                   return ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -392,8 +530,25 @@ Financial facts (absolute, do not contradict):
                     ),
               ),
 
+            if (_pendingBatch.isNotEmpty)
+              ChatBatchPreviewCard(
+                items: _pendingBatch,
+                wallets: wallets,
+                categories: categories,
+                localeCode: context.locale.languageCode,
+                isSaving: _isSavingBatch,
+                onSaveAll: _savePendingBatch,
+                onCancel: _cancelPendingBatch,
+                onEditItem: _editPendingBatchItem,
+              ),
+
             // Bottom Input Bar
             Container(
+              margin: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                    ? 0.0
+                    : floatingNavDockClearance,
+              ),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surface,
@@ -429,6 +584,72 @@ Financial facts (absolute, do not contradict):
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context, ThemeData theme) {
+    final suggestions = [
+      'chat.prompt_1'.tr(),
+      'chat.prompt_2'.tr(),
+      'chat.prompt_3'.tr(),
+    ];
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 38,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'chat.empty_title'.tr(),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'chat.empty_desc'.tr(),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: suggestions.map((s) {
+                return ActionChip(
+                  avatar: Icon(Icons.arrow_forward_rounded, size: 14, color: theme.colorScheme.primary),
+                  label: Text(s, style: const TextStyle(fontSize: 12)),
+                  backgroundColor: theme.colorScheme.surfaceContainerHigh,
+                  side: BorderSide.none,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  onPressed: () {
+                    _controller.text = s;
+                    _handleSend(s);
+                  },
+                );
+              }).toList(),
             ),
           ],
         ),
@@ -500,8 +721,8 @@ class _MessageBubble extends StatelessWidget {
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
                   ),
           ),
-          child: Text(
-            message.content,
+          child: ChatMarkdownText(
+            text: message.content,
             style: TextStyle(
               color: isUser
                   ? theme.colorScheme.onPrimary

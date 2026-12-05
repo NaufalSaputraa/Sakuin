@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/mutations/providers/pending_mutation_providers.dart';
 import '../ml/parsed_transaction.dart';
 import '../ml/text_parser_service.dart';
 
@@ -132,6 +133,18 @@ class MutationDetectorNotifier extends Notifier<MutationDetectorState> {
           .listen((notification) {
         if (notification.hasValidTransaction) {
           state = state.copyWith(pendingMutation: notification);
+          final parsed = notification.parsedTransaction!;
+          ref.read(pendingMutationRepositoryProvider).addPending(
+                packageName: notification.packageName,
+                sourceTitle: notification.title,
+                rawText: notification.text,
+                parsedTitle: parsed.title,
+                parsedAmount: parsed.amount,
+                parsedType: parsed.transactionType.toDbString(),
+                parsedWalletProvider: parsed.walletProvider,
+                parsedCategoryKey: parsed.categoryKey,
+                receivedAt: notification.timestamp,
+              );
         }
       });
     }

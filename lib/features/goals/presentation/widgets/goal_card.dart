@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../../../core/providers/privacy_provider.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/theme/color_schemes.dart';
 import '../../domain/goal_model.dart';
 
-class GoalCard extends StatelessWidget {
+class GoalCard extends ConsumerWidget {
   final GoalModel goal;
   final VoidCallback? onAddFunds;
   final VoidCallback? onWithdraw;
@@ -18,9 +21,12 @@ class GoalCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isHidden = ref.watch(hideBalanceProvider);
+    final successColor = isDark ? SakuinColors.darkIncome : SakuinColors.lightIncome;
     final isCompleted = goal.isCompleted || goal.progress >= 1.0;
     final progressVal = goal.progress;
     final percent = goal.progressPercent;
@@ -35,7 +41,7 @@ class GoalCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isCompleted
-                ? Colors.green.withValues(alpha: 0.4)
+                ? successColor.withValues(alpha: 0.4)
                 : colorScheme.outlineVariant.withValues(alpha: 0.35),
             width: isCompleted ? 1.5 : 1.0,
           ),
@@ -51,7 +57,7 @@ class GoalCard extends StatelessWidget {
                   height: 44,
                   decoration: BoxDecoration(
                     color: isCompleted
-                        ? Colors.green.withValues(alpha: 0.15)
+                        ? successColor.withValues(alpha: 0.15)
                         : colorScheme.primaryContainer.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -76,7 +82,9 @@ class GoalCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${RupiahFormatter.format(goal.currentAmount)} / ${RupiahFormatter.format(goal.targetAmount)}',
+                        isHidden
+                            ? '••••••••'
+                            : '${RupiahFormatter.format(goal.currentAmount)} / ${RupiahFormatter.format(goal.targetAmount)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.w500,
@@ -89,14 +97,14 @@ class GoalCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: isCompleted
-                        ? Colors.green.withValues(alpha: 0.2)
+                        ? successColor.withValues(alpha: 0.2)
                         : colorScheme.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     isCompleted ? '100%' : '$percent%',
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: isCompleted ? Colors.green.shade700 : colorScheme.primary,
+                      color: isCompleted ? successColor : colorScheme.primary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -113,7 +121,7 @@ class GoalCard extends StatelessWidget {
                 minHeight: 8,
                 backgroundColor: colorScheme.surfaceContainerHighest,
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  isCompleted ? Colors.green : colorScheme.primary,
+                  isCompleted ? successColor : colorScheme.primary,
                 ),
               ),
             ),
@@ -123,12 +131,12 @@ class GoalCard extends StatelessWidget {
             Row(
               children: [
                 if (isCompleted) ...[
-                  const Icon(Icons.check_circle_rounded, size: 16, color: Colors.green),
+                  Icon(Icons.check_circle_rounded, size: 16, color: successColor),
                   const SizedBox(width: 6),
                   Text(
                     'goals.completed'.tr(),
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: Colors.green.shade700,
+                      color: successColor,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -153,7 +161,13 @@ class GoalCard extends StatelessWidget {
                 const Spacer(),
                 if (!isCompleted && goal.remainingAmount > 0)
                   Text(
-                    'Sisa ${RupiahFormatter.compact(goal.remainingAmount)}',
+                    'goals.remaining_short'.tr(namedArgs: {
+                      'amount': formatPrivateRupiah(
+                        goal.remainingAmount,
+                        isHidden: isHidden,
+                        compact: true,
+                      ),
+                    }),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,

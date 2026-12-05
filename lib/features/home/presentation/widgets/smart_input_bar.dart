@@ -1,15 +1,19 @@
-import 'dart:ui';
-
-import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../../core/theme/sakuin_theme_colors.dart';
+import '../../../../core/widgets/sakuin_glass_container.dart';
+import '../../../../core/widgets/sakuin_press_scale.dart';
 
+/// Unified Floating Liquid Glass Smart Capture Capsule (`R-10`).
+///
+/// Combines natural AI text entry, receipt OCR scan, voice input, and an
+/// integrated `+` Numpad trigger in one floating pill.
 class SmartInputBar extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onCameraTap;
   final VoidCallback? onMicTap;
-
-  /// When `true` the bar renders a frosted-glass backdrop behind it,
-  /// similar to Pennywise's blur-haze smart input area.
+  final VoidCallback? onNumpadTap;
   final bool useBlur;
 
   const SmartInputBar({
@@ -17,87 +21,105 @@ class SmartInputBar extends StatelessWidget {
     required this.onTap,
     this.onCameraTap,
     this.onMicTap,
-    this.useBlur = false,
+    this.onNumpadTap,
+    this.useBlur = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
+    final colors = context.sakuinColors;
+    final textTheme = Theme.of(context).textTheme;
 
-    final bar = Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: isDark
-            ? colorScheme.surface.withValues(alpha: 0.78)
-            : colorScheme.surface.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-          width: 0.75,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: colorScheme.onSurface.withValues(alpha: isDark ? 0.22 : 0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return SakuinGlassContainer(
+      key: const Key('smart_capture_capsule'),
+      borderRadius: 28,
+      blurSigma: useBlur ? 14.0 : 0.0,
+      height: 56,
+      padding: const EdgeInsets.only(left: 14, right: 6),
       child: Row(
         children: [
-          Icon(
-            Icons.auto_awesome_rounded,
-            size: 20,
-            color: colorScheme.primary,
-          ),
-          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              'input.placeholder'.tr(),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurface.withValues(alpha: 0.5),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.edit_note_rounded,
+                    size: 20,
+                    color: colors.accentPrimary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'input.placeholder'.tr(),
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontSize: 13.5,
+                        color: colors.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (onCameraTap != null)
             IconButton(
-              visualDensity: VisualDensity.compact,
+              tooltip: 'input.scan_tooltip'.tr(),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
+              padding: EdgeInsets.zero,
               icon: Icon(
-                Icons.document_scanner_rounded,
+                Icons.document_scanner_outlined,
                 size: 20,
-                color: colorScheme.primary,
+                color: colors.textSecondary,
               ),
               onPressed: onCameraTap,
             ),
           if (onMicTap != null)
             IconButton(
-              visualDensity: VisualDensity.compact,
+              tooltip: 'input.voice_tooltip'.tr(),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
+              padding: EdgeInsets.zero,
               icon: Icon(
                 Icons.mic_none_rounded,
                 size: 20,
-                color: colorScheme.onSurface.withValues(alpha: 0.6),
+                color: colors.textSecondary,
               ),
               onPressed: onMicTap,
             ),
+          if (onNumpadTap != null) ...[
+            const SizedBox(width: 4),
+            SakuinPressScale(
+              pressedScale: 0.92,
+              child: Tooltip(
+                message: 'input.numpad_tooltip'.tr(),
+                child: Material(
+                  color: colors.sealPrimary,
+                  borderRadius: BorderRadius.circular(21),
+                  child: InkWell(
+                    key: const Key('smart_capture_numpad_btn'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onNumpadTap!();
+                    },
+                    borderRadius: BorderRadius.circular(21),
+                    child: SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: Icon(
+                        Icons.add_rounded,
+                        size: 22,
+                        color: colors.sealOnPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
-      ),
-    );
-
-    if (!useBlur) {
-      return GestureDetector(onTap: onTap, child: bar);
-    }
-
-    // Wrap in ClipRRect + BackdropFilter for the frosted-glass effect.
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: GestureDetector(onTap: onTap, child: bar),
       ),
     );
   }

@@ -112,6 +112,22 @@ class SubscriptionsNotifier extends AsyncNotifier<List<SubscriptionModel>> {
     }
   }
 
+  /// Persists an auto-detected subscription directly as ignored (`isActive = false`)
+  /// so it does not reappear on subsequent scans.
+  Future<void> ignoreDetectedSubscription(SubscriptionModel sub) async {
+    final repo = ref.read(subscriptionRepositoryProvider);
+    final upsertResult = await repo.upsert(sub);
+    if (upsertResult.isSuccess) {
+      final id = upsertResult.valueOrNull!;
+      await repo.setActive(id, false);
+      ref.invalidate(detectedSubscriptionsProvider);
+      final refreshed = await repo.watchSubscriptions().first;
+      state = AsyncValue.data(refreshed);
+    } else if (upsertResult.errorOrNull != null) {
+      throw upsertResult.errorOrNull!;
+    }
+  }
+
   Future<void> deleteSubscription(int id) async {
     final repo = ref.read(subscriptionRepositoryProvider);
     final result = await repo.delete(id);
@@ -120,6 +136,59 @@ class SubscriptionsNotifier extends AsyncNotifier<List<SubscriptionModel>> {
       state = AsyncValue.data(current.where((s) => s.id != id).toList());
     } else {
       throw result.errorOrNull!;
+    }
+  }
+
+  Future<void> createManualSubscription({
+    required String merchant,
+    required double amount,
+    required String period,
+    required DateTime lastPaidDate,
+    int? categoryId,
+  }) async {
+    final repo = ref.read(subscriptionRepositoryProvider);
+    final key = merchant
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final model = SubscriptionModel(
+      id: 0,
+      merchant: merchant.trim(),
+      normalizedKey: key.isEmpty ? 'sub_${DateTime.now().millisecondsSinceEpoch}' : key,
+      amount: amount,
+      period: period,
+      categoryId: categoryId,
+      firstSeen: lastPaidDate,
+      lastSeen: lastPaidDate,
+      occurrenceCount: 1,
+      confidence: 1.0,
+      isActive: true,
+      isConfirmed: true,
+      createdAt: DateTime.now(),
+    );
+    final res = await repo.upsert(model);
+    if (res.isSuccess) {
+      await repo.setConfirmed(res.valueOrNull!, true);
+      final refreshed = await repo.watchSubscriptions().first;
+      state = AsyncValue.data(refreshed);
+    }
+  }
+
+  Future<void> updateSubscription(SubscriptionModel subscription) async {
+    final repo = ref.read(subscriptionRepositoryProvider);
+    final res = await repo.updateSubscription(subscription);
+    if (res.isSuccess) {
+      final refreshed = await repo.watchSubscriptions().first;
+      state = AsyncValue.data(refreshed);
+    }
+  }
+
+  Future<void> restoreSubscription(int id) async {
+    final repo = ref.read(subscriptionRepositoryProvider);
+    final res = await repo.setActive(id, true);
+    if (res.isSuccess) {
+      final refreshed = await repo.watchSubscriptions().first;
+      state = AsyncValue.data(refreshed);
     }
   }
 }

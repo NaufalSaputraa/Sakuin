@@ -22,6 +22,7 @@ class IndonesianRegexParser {
     'dana': RegExp(r'\b(dana)\b', caseSensitive: false),
     'shopeepay': RegExp(r'\b(shopeepay|shopee-pay|shopee)\b', caseSensitive: false),
     'physical': RegExp(r'\b(cash|tunai|uang\s+fisik|dompet)\b', caseSensitive: false),
+    'digital': RegExp(r'\b(qris|digital|e-wallet|ewallet)\b', caseSensitive: false),
     'bank': RegExp(r'\b(bca|mandiri|bri|bni|bsi|jago|jenius|rekening|bank)\b', caseSensitive: false),
   };
 
@@ -117,7 +118,7 @@ class IndonesianRegexParser {
     // Remove amount string
     title = title.replaceAll(RegExp(r'(?:rp\.?\s*)?[0-9.,]+\s*(k|rb|ribu|jt|juta|m|miliar|b)?', caseSensitive: false), '');
     // Remove common prepositions and wallet names
-    title = title.replaceAll(RegExp(r'\b(beli|bayar|isi|buat|untuk|pake|pakai|via|dari|ke|gopay|ovo|dana|shopeepay|cash|bca)\b', caseSensitive: false), '');
+    title = title.replaceAll(RegExp(r'\b(beli|bayar|isi|buat|untuk|pake|pakai|via|dari|ke|gopay|ovo|dana|shopeepay|cash|bca|qris)\b', caseSensitive: false), '');
     title = title.replaceAll(RegExp(r'\s+'), ' ').trim();
 
     if (title.isEmpty) {

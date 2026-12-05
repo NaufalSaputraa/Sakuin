@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/error_state_card.dart';
+import '../../transactions/domain/transaction_model.dart';
+import '../../transactions/providers/transaction_providers.dart';
+import '../../wallets/domain/wallet_model.dart';
+import '../../wallets/providers/wallet_providers.dart';
 import '../domain/subscription_model.dart';
 import '../providers/subscription_providers.dart';
+import 'widgets/subscription_form_sheet.dart';
 
 class SubscriptionsScreen extends ConsumerWidget {
   const SubscriptionsScreen({super.key});
@@ -28,6 +34,11 @@ class SubscriptionsScreen extends ConsumerWidget {
             tooltip: 'subscription.refresh_tooltip'.tr(),
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => SubscriptionFormSheet.show(context),
+        icon: const Icon(Icons.add_rounded),
+        label: Text('subscription.add_manual'.tr()),
       ),
       body: detectedAsync.when(
         data: (detected) {
@@ -56,7 +67,7 @@ class SubscriptionsScreen extends ConsumerWidget {
               }
 
               return ListView.separated(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
                 itemCount: allSubscriptions.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
@@ -129,174 +140,242 @@ class SubscriptionsScreen extends ConsumerWidget {
   ) {
     final confidencePercent = (sub.confidence * 100).round();
     final nextChargeFormat = DateFormat('dd MMM yyyy', context.locale.languageCode);
+    final periodLabel = switch (sub.period) {
+      'weekly' => 'subscription.period_weekly'.tr(),
+      'yearly' => 'subscription.period_yearly'.tr(),
+      _ => 'subscription.period_monthly'.tr(),
+    };
 
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sub.merchant,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: isDetected
+            ? null
+            : () => SubscriptionFormSheet.show(context, subscription: sub),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          sub.merchant,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'subscription.monthly'.tr(),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w600,
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                periodLabel,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: _getConfidenceColor(confidencePercent, theme).withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '${'subscription.confidence'.tr()}: $confidencePercent%',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: _getConfidenceColor(confidencePercent, theme),
-                                fontWeight: FontWeight.w600,
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: _getConfidenceColor(confidencePercent, theme).withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${'subscription.confidence'.tr()}: $confidencePercent%',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: _getConfidenceColor(confidencePercent, theme),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  RupiahFormatter.format(sub.amount),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Icon(
-                  Icons.calendar_today_rounded,
-                  size: 14,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${'subscription.nextCharge'.tr()}: ${nextChargeFormat.format(sub.nextChargeEstimate)}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
-                const Spacer(),
-                if (isDetected) ...[
-                  TextButton.icon(
-                    onPressed: () async {
-                      final notifier = ref.read(subscriptionsNotifierProvider.notifier);
-                      // Create a proper model and upsert
-                      final model = SubscriptionModel(
-                        id: 0,
-                        merchant: sub.merchant,
-                        normalizedKey: sub.normalizedKey,
-                        amount: sub.amount,
-                        period: sub.period,
-                        categoryId: sub.categoryId,
-                        firstSeen: sub.firstSeen,
-                        lastSeen: sub.lastSeen,
-                        occurrenceCount: sub.occurrenceCount,
-                        confidence: sub.confidence,
-                        isActive: true,
-                        isConfirmed: true,
-                        createdAt: DateTime.now(),
-                      );
-                      final repo = ref.read(subscriptionRepositoryProvider);
-                      await repo.upsert(model);
-                      await notifier.detectAndSave();
-                    },
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: Text('subscription.confirm'.tr()),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.primary,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    onPressed: () async {
-                      // Just dismiss - don't save
-                      ref.invalidate(detectedSubscriptionsProvider);
-                    },
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    label: Text('subscription.ignore'.tr()),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  Text(
+                    RupiahFormatter.format(sub.amount),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.error,
                     ),
-                  ),
-                ] else if (!sub.isConfirmed) ...[
-                  TextButton.icon(
-                    onPressed: () => ref.read(subscriptionsNotifierProvider.notifier).confirmSubscription(sub.id),
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: Text('subscription.confirm'.tr()),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.primary,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    onPressed: () => _showIgnoreDialog(context, ref, sub),
-                    icon: const Icon(Icons.block_rounded, size: 18),
-                    label: Text('subscription.ignore'.tr()),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ] else ...[
-                  Chip(
-                    label: Text(
-                      sub.isActive ? 'subscription.active_status'.tr() : 'subscription.ignored_status'.tr(),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: sub.isActive ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    backgroundColor: sub.isActive
-                        ? theme.colorScheme.primaryContainer
-                        : theme.colorScheme.surfaceContainerHighest,
-                    side: BorderSide.none,
                   ),
                 ],
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(
+                    Icons.calendar_today_rounded,
+                    size: 14,
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${'subscription.nextCharge'.tr()}: ${nextChargeFormat.format(sub.nextChargeEstimate)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (isDetected) ...[
+                    TextButton.icon(
+                      onPressed: () async {
+                        final notifier = ref.read(subscriptionsNotifierProvider.notifier);
+                        final model = SubscriptionModel(
+                          id: 0,
+                          merchant: sub.merchant,
+                          normalizedKey: sub.normalizedKey,
+                          amount: sub.amount,
+                          period: sub.period,
+                          categoryId: sub.categoryId,
+                          firstSeen: sub.firstSeen,
+                          lastSeen: sub.lastSeen,
+                          occurrenceCount: sub.occurrenceCount,
+                          confidence: sub.confidence,
+                          isActive: true,
+                          isConfirmed: true,
+                          createdAt: DateTime.now(),
+                        );
+                        final repo = ref.read(subscriptionRepositoryProvider);
+                        await repo.upsert(model);
+                        await notifier.detectAndSave();
+                      },
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: Text('subscription.confirm'.tr()),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.primary,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await ref
+                            .read(subscriptionsNotifierProvider.notifier)
+                            .ignoreDetectedSubscription(sub);
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: Text('subscription.ignore'.tr()),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ] else if (!sub.isConfirmed) ...[
+                    TextButton.icon(
+                      onPressed: () => ref.read(subscriptionsNotifierProvider.notifier).confirmSubscription(sub.id),
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: Text('subscription.confirm'.tr()),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.primary,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () => _showIgnoreDialog(context, ref, sub),
+                      icon: const Icon(Icons.block_rounded, size: 18),
+                      label: Text('subscription.ignore'.tr()),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.error,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ] else if (!sub.isActive) ...[
+                    TextButton.icon(
+                      onPressed: () => ref
+                          .read(subscriptionsNotifierProvider.notifier)
+                          .restoreSubscription(sub.id),
+                      icon: const Icon(Icons.restore_rounded, size: 18),
+                      label: Text('subscription.restore'.tr()),
+                    ),
+                  ] else ...[
+                    FilledButton.tonalIcon(
+                      onPressed: () => _markAsPaid(context, ref, sub),
+                      icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
+                      label: Text('subscription.mark_paid'.tr()),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0);
+  }
+
+  Future<void> _markAsPaid(
+    BuildContext context,
+    WidgetRef ref,
+    SubscriptionModel sub,
+  ) async {
+    final wallets = ref.read(allWalletsProvider).asData?.value ?? <WalletModel>[];
+    if (wallets.isEmpty) return;
+
+    int? selectedWalletId = wallets.first.id;
+    if (wallets.length > 1) {
+      selectedWalletId = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text('subscription.choose_wallet_pay'.tr()),
+          children: wallets.map((w) {
+            return SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(w.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text('${w.icon ?? '💳'} ${w.name} (${RupiahFormatter.format(w.balance)})'),
+              ),
+            );
+          }).toList(),
+        ),
+      );
+      if (selectedWalletId == null) return;
+    }
+
+    await ref.read(transactionActionsProvider.notifier).createTransaction(
+          walletId: selectedWalletId,
+          categoryId: sub.categoryId,
+          amount: sub.amount,
+          transactionType: TransactionType.expense,
+          title: sub.merchant,
+          merchant: sub.merchant,
+          sourceInput: 'subscription',
+        );
+
+    await ref.read(subscriptionsNotifierProvider.notifier).updateSubscription(
+          sub.copyWith(
+            lastSeen: DateTime.now(),
+            occurrenceCount: sub.occurrenceCount + 1,
+          ),
+        );
+
+    await HapticFeedback.mediumImpact();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'subscription.marked_paid_snack'.tr(namedArgs: {'merchant': sub.merchant}),
+          ),
+        ),
+      );
+    }
   }
 
   Color _getConfidenceColor(int percent, ThemeData theme) {

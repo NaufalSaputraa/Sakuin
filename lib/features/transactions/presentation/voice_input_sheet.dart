@@ -15,6 +15,7 @@ class VoiceInputSheet extends ConsumerStatefulWidget {
   static Future<ParsedTransaction?> show(BuildContext context) {
     return showModalBottomSheet<ParsedTransaction?>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => const VoiceInputSheet(),

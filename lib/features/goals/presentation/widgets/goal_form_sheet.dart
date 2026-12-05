@@ -156,7 +156,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                   ),
                   if (isEdit)
                     IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                      icon: Icon(Icons.delete_outline_rounded, color: theme.colorScheme.error),
                       onPressed: () async {
                         final nav = Navigator.of(context);
                         final messenger = ScaffoldMessenger.of(context);
@@ -171,7 +171,7 @@ class _GoalFormSheetState extends ConsumerState<GoalFormSheet> {
                                 child: Text('common.cancel'.tr()),
                               ),
                               FilledButton(
-                                style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                                style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
                                 onPressed: () => Navigator.of(ctx).pop(true),
                                 child: Text('common.delete'.tr()),
                               ),

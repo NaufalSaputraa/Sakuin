@@ -23,6 +23,6 @@ extension ColorExtensions on String {
     } else if (hexCode.length == 8) {
       return Color(int.parse(hexCode, radix: 16));
     }
-    return const Color(0xFF6B5CE7);
+    return const Color(0xFF1A2B49);
   }
 }

@@ -67,7 +67,12 @@ class AiModelSection extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('llm.notDownloadedDesc'.tr(), style: theme.textTheme.bodySmall),
+            Text(
+              'llm.notDownloadedDesc'.tr(
+                namedArgs: {'size': ModelDownloadConfig.displaySize},
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: () => notifier.startDownload(),

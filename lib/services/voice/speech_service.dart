@@ -88,7 +88,7 @@ class SpeechService {
           partialResults: true,
           localeId: 'id_ID',
           cancelOnError: true,
-          onDevice: true,
+          onDevice: false,
         ),
       );
       return const Success('listening');

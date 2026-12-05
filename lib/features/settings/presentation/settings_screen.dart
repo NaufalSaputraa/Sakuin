@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/providers/user_profile_provider.dart';
+import '../../../core/routing/app_router.dart';
+import '../../../core/theme/sakuin_theme_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../services/notifications/mutation_notification_listener_service.dart';
@@ -13,7 +16,11 @@ import '../../../services/notifications/notification_service.dart';
 import '../../budget/domain/budget_model.dart';
 import '../../budget/providers/budget_providers.dart';
 import '../../chat/providers/chat_providers.dart';
+import '../../security/presentation/pin_lock_screen.dart';
+import '../../security/providers/app_lock_provider.dart';
 import '../../subscriptions/providers/subscription_providers.dart';
+import '../domain/ai_provider_config.dart';
+import '../providers/ai_config_provider.dart';
 import 'ai_model_section.dart';
 import '../providers/export_import_provider.dart';
 
@@ -26,9 +33,11 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String _userName = 'settings.default_user_name'.tr();
-  String _appVersion = '';
+  String _versionNumber = '';
+  String _buildNumber = '';
   bool _billRemindersEnabled = true;
   bool _dailyReviewEnabled = true;
+  bool _budgetAlertsEnabled = true;
 
   @override
   void initState() {
@@ -44,6 +53,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       setState(() {
         _billRemindersEnabled = prefs.getBool('pref_bill_reminders') ?? true;
         _dailyReviewEnabled = prefs.getBool('pref_daily_review') ?? true;
+        _budgetAlertsEnabled = prefs.getBool(AppConstants.budgetAlertsKey) ?? true;
       });
     }
   }
@@ -59,7 +69,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _loadAppVersion() async {
     final info = await PackageInfo.fromPlatform();
     if (mounted) {
-      setState(() => _appVersion = 'Versi ${info.version}+${info.buildNumber}');
+      setState(() {
+        _versionNumber = info.version;
+        _buildNumber = info.buildNumber;
+      });
     }
   }
 
@@ -86,8 +99,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onPressed: () async {
               final newName = controller.text.trim();
               if (newName.isNotEmpty) {
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString(AppConstants.userNameKey, newName);
+                await ref.read(userNameProvider.notifier).setName(newName);
                 setState(() => _userName = newName);
               }
               if (context.mounted) Navigator.of(ctx).pop();
@@ -153,6 +165,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final theme = Theme.of(context);
     final budgetAsync = ref.watch(primaryBudgetProvider);
     final budgetAmount = budgetAsync.asData?.value?.amount ?? 3000000.0;
+    final providerName = ref.watch(userNameProvider);
+    final displayName = (providerName != null && providerName.isNotEmpty)
+        ? providerName
+        : _userName;
 
     final sections = <Widget>[
       // 1. Profile Header Card
@@ -165,7 +181,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 radius: 28,
                 backgroundColor: theme.colorScheme.primaryContainer,
                 child: Text(
-                  _userName.isNotEmpty ? _userName[0].toUpperCase() : 'S',
+                  displayName.isNotEmpty ? displayName[0].toUpperCase() : 'S',
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -179,7 +195,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _userName,
+                      displayName,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -243,6 +259,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       const SizedBox(height: 4),
 
       ListTile(
+        leading: const Icon(Icons.handshake_outlined),
+        title: Text('settings.manage_debts'.tr()),
+        subtitle: Text('settings.manage_debts_desc'.tr()),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        onTap: () => context.push('/debts'),
+      ),
+      const SizedBox(height: 4),
+
+      ListTile(
         leading: const Icon(Icons.track_changes_outlined),
         title: Text('settings.monthly_budget_limit'.tr()),
         subtitle: Text(
@@ -260,6 +286,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // 3. AI & OCR Engine Section
       Text('settings.section_ai'.tr(), style: theme.textTheme.titleSmall),
       const SizedBox(height: 8),
+
+      Consumer(
+        builder: (context, ref, _) {
+          final aiCfg = ref.watch(aiConfigProvider);
+          final colors = context.sakuinColors;
+          final isByok = aiCfg.engineMode == AiEngineMode.byok;
+          final subtitle = isByok
+              ? 'ai_config.settings_tile_byok'.tr(
+                  namedArgs: {'model': aiCfg.selectedModelId},
+                )
+              : 'ai_config.settings_tile_local'.tr(
+                  namedArgs: {'model': aiCfg.selectedLocalModelId},
+                );
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: colors.bgSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.borderHairline, width: 1),
+            ),
+            child: ListTile(
+              leading: Icon(
+                isByok ? Icons.cloud_outlined : Icons.memory_rounded,
+                color: colors.accentPrimary,
+              ),
+              title: Text('ai_config.settings_tile_title'.tr()),
+              subtitle: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              onTap: () => context.push(AppRoutes.aiConfig),
+            ),
+          );
+        },
+      ),
 
       const AiModelSection(),
       const SizedBox(height: 4),
@@ -326,11 +393,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setBool('pref_bill_reminders', val);
           setState(() => _billRemindersEnabled = val);
+          final localeCode = context.mounted ? context.locale.languageCode : 'id';
           if (val) {
             final subs = ref.read(watchActiveSubscriptionsProvider).asData?.value ?? [];
-            await ref.read(notificationServiceProvider).scheduleSubscriptionReminders(subs);
+            await ref.read(notificationServiceProvider).scheduleSubscriptionReminders(
+                  subs,
+                  localeCode: localeCode,
+                );
           } else {
-            // Canceled by notification service
+            final allSubs = ref.read(watchSubscriptionsProvider).asData?.value ?? [];
+            await ref.read(notificationServiceProvider).cancelSubscriptionReminders(allSubs);
           }
         },
       ),
@@ -346,11 +418,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setBool('pref_daily_review', val);
           setState(() => _dailyReviewEnabled = val);
+          final localeCode = context.mounted ? context.locale.languageCode : 'id';
           if (val) {
-            await ref.read(notificationServiceProvider).scheduleDailyReview();
+            await ref.read(notificationServiceProvider).scheduleDailyReview(
+                  localeCode: localeCode,
+                );
           } else {
             await ref.read(notificationServiceProvider).cancelNotification(NotificationService.dailyReviewNotificationId);
           }
+        },
+      ),
+      const SizedBox(height: 4),
+
+      SwitchListTile(
+        secondary: const Icon(Icons.warning_amber_rounded),
+        title: Text('settings.budget_alerts'.tr()),
+        subtitle: Text('settings.budget_alerts_desc'.tr()),
+        value: _budgetAlertsEnabled,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        onChanged: (val) async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(AppConstants.budgetAlertsKey, val);
+          setState(() => _budgetAlertsEnabled = val);
         },
       ),
       const SizedBox(height: 4),
@@ -359,13 +448,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         builder: (context, ref, _) {
           final mutationState = ref.watch(mutationDetectorProvider);
           final isGranted = mutationState.isPermissionGranted;
+          final activeColor = context.sakuinColors.income;
 
           return ListTile(
             leading: Icon(
               isGranted
                   ? Icons.mark_email_read_rounded
                   : Icons.notification_important_rounded,
-              color: isGranted ? Colors.green : theme.colorScheme.primary,
+              color: isGranted ? activeColor : theme.colorScheme.primary,
             ),
             title: Text('settings.auto_detect_mutation'.tr()),
             subtitle: Text(
@@ -373,12 +463,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ? 'settings.permission_active'.tr()
                   : 'settings.permission_needed'.tr(),
               style: TextStyle(
-                color: isGranted ? Colors.green[700] : theme.colorScheme.primary,
+                color: isGranted ? activeColor : theme.colorScheme.primary,
                 fontWeight: isGranted ? FontWeight.w500 : FontWeight.w600,
               ),
             ),
             trailing: isGranted
-                ? const Icon(Icons.check_circle_rounded, color: Colors.green)
+                ? Icon(Icons.check_circle_rounded, color: activeColor)
                 : const Icon(Icons.chevron_right_rounded),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             onTap: () async {
@@ -422,6 +512,73 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       const _AppearanceSection(),
       const SizedBox(height: 24),
 
+      // 4c. Security & Privacy (App Lock)
+      Text('security.section_title'.tr(), style: theme.textTheme.titleSmall),
+      const SizedBox(height: 8),
+      Consumer(
+        builder: (context, ref, _) {
+          final lockState = ref.watch(appLockProvider);
+          final lockNotifier = ref.read(appLockProvider.notifier);
+
+          return Column(
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.lock_outline_rounded),
+                title: Text('security.app_lock'.tr()),
+                subtitle: Text('security.app_lock_desc'.tr()),
+                value: lockState.isEnabled,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                onChanged: (val) async {
+                  if (val) {
+                    final ok = await PinLockScreen.showSetup(context);
+                    if (ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('security.pin_enabled_snack'.tr())),
+                      );
+                    }
+                  } else {
+                    await lockNotifier.disableLock();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('security.pin_disabled_snack'.tr())),
+                      );
+                    }
+                  }
+                },
+              ),
+              if (lockState.isEnabled) ...[
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const Icon(Icons.password_rounded),
+                  title: Text('security.change_pin'.tr()),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  onTap: () => PinLockScreen.showSetup(context, isChange: true),
+                ),
+                if (lockState.canUseBiometric) ...[
+                  const SizedBox(height: 4),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.fingerprint_rounded),
+                    title: Text('security.biometric_unlock'.tr()),
+                    subtitle: Text('security.biometric_desc'.tr()),
+                    value: lockState.isBiometricEnabled,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    onChanged: (val) => lockNotifier.setBiometricEnabled(val),
+                  ),
+                ],
+              ],
+            ],
+          );
+        },
+      ),
+      const SizedBox(height: 24),
+
       // 5. Backup & Restore
       Text('settings.section_backup'.tr(), style: theme.textTheme.titleSmall),
       const SizedBox(height: 8),
@@ -436,7 +593,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ListTile(
         leading: const Icon(Icons.info_outline_rounded),
         title: Text('settings.version'.tr()),
-        subtitle: Text(_appVersion.isNotEmpty ? _appVersion : 'settings.version_desc'.tr()),
+        subtitle: Text(
+          _versionNumber.isNotEmpty
+              ? 'settings.version_format'.tr(namedArgs: {
+                  'version': _versionNumber,
+                  'build': _buildNumber,
+                })
+              : 'settings.version_desc'.tr(),
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       const SizedBox(height: 40),

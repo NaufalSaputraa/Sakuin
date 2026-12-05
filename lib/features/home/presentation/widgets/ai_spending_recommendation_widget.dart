@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/theme/color_schemes.dart';
 import '../../../../core/widgets/shimmer_skeleton.dart';
 import '../../domain/spending_forecast.dart';
 import '../../providers/spending_forecast_provider.dart';
@@ -90,8 +91,14 @@ class _ForecastContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final willBust = forecast.willBustBudget;
-    final statusColor = willBust ? theme.colorScheme.error : Colors.green;
+    final statusColor = willBust
+        ? theme.colorScheme.error
+        : (isDark ? SakuinColors.darkIncome : SakuinColors.lightIncome);
+    final safeColor = isDark ? SakuinColors.darkIncome : SakuinColors.lightIncome;
+    final warnColor = isDark ? SakuinColors.darkSecondary : SakuinColors.lightSecondary;
+    final bannerColor = forecast.survivesUntilMonthEnd ? safeColor : warnColor;
 
     final gemmaText = adviceAsync.when(
       data: (text) => text,
@@ -180,12 +187,10 @@ class _ForecastContent extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: (forecast.survivesUntilMonthEnd ? Colors.green : Colors.amber)
-                .withValues(alpha: 0.1),
+            color: bannerColor.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: (forecast.survivesUntilMonthEnd ? Colors.green : Colors.amber)
-                  .withValues(alpha: 0.25),
+              color: bannerColor.withValues(alpha: 0.25),
             ),
           ),
           child: Column(
@@ -198,7 +203,7 @@ class _ForecastContent extends StatelessWidget {
                         ? Icons.verified_user_rounded
                         : Icons.warning_amber_rounded,
                     size: 16,
-                    color: forecast.survivesUntilMonthEnd ? Colors.green : Colors.amber[800],
+                    color: bannerColor,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -209,7 +214,7 @@ class _ForecastContent extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: forecast.survivesUntilMonthEnd ? Colors.green[800] : Colors.amber[900],
+                        color: bannerColor,
                       ),
                     ),
                   ),

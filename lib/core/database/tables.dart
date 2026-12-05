@@ -131,3 +131,45 @@ class SavingGoals extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
+
+@DataClassName('PendingMutationEntry')
+class PendingMutations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get packageName => text()();
+  TextColumn get sourceTitle => text()();
+  TextColumn get rawText => text()();
+  TextColumn get parsedTitle => text()();
+  RealColumn get parsedAmount => real().nullable()();
+  TextColumn get parsedType => text().withDefault(const Constant('expense'))();
+  TextColumn get parsedWalletProvider => text().nullable()();
+  TextColumn get parsedCategoryKey => text().nullable()();
+  TextColumn get status => text().withDefault(const Constant('pending'))(); // 'pending' | 'recorded' | 'dismissed'
+  DateTimeColumn get receivedAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+@DataClassName('DebtEntry')
+class Debts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get personName => text()();
+  TextColumn get debtType => text()(); // 'payable' | 'receivable'
+  RealColumn get totalAmount => real()();
+  RealColumn get paidAmount => real().withDefault(const Constant(0.0))();
+  IntColumn get walletId => integer().nullable().references(Wallets, #id)();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get dueDate => dateTime().nullable()();
+  BoolColumn get isSettled => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+@DataClassName('DebtPaymentEntry')
+class DebtPayments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get debtId => integer().references(Debts, #id, onDelete: KeyAction.cascade)();
+  RealColumn get amount => real()();
+  IntColumn get walletId => integer().nullable().references(Wallets, #id)();
+  BoolColumn get syncedToWallet => boolean().withDefault(const Constant(false))();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get paidAt => dateTime().withDefault(currentDateAndTime)();
+}

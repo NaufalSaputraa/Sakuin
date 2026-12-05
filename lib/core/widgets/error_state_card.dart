@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../theme/sakuin_theme_colors.dart';
 
 class ErrorStateCard extends StatelessWidget {
   final String? message;
@@ -16,15 +17,15 @@ class ErrorStateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final colors = context.sakuinColors;
 
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: colorScheme.errorContainer.withValues(alpha: 0.35),
+        color: colors.expenseBg,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: colorScheme.error.withValues(alpha: 0.25),
+          color: colors.expense.withValues(alpha: 0.25),
           width: 1,
         ),
       ),
@@ -32,7 +33,7 @@ class ErrorStateCard extends StatelessWidget {
         children: [
           Icon(
             Icons.info_outline_rounded,
-            color: colorScheme.error,
+            color: colors.expense,
             size: 22,
           ),
           const SizedBox(width: 12),
@@ -40,7 +41,7 @@ class ErrorStateCard extends StatelessWidget {
             child: Text(
               message ?? 'common.load_failed'.tr(),
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onErrorContainer,
+                color: colors.textPrimary,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -50,12 +51,13 @@ class ErrorStateCard extends StatelessWidget {
             TextButton(
               onPressed: onRetry,
               style: TextButton.styleFrom(
-                foregroundColor: colorScheme.error,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                foregroundColor: colors.expense,
+                minimumSize: const Size(48, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),
               child: Text(
                 'common.retry'.tr(),
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
           ],

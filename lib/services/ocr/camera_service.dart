@@ -33,7 +33,7 @@ class CameraService {
           AndroidUiSettings(
             toolbarTitle: 'Crop Receipt',
             toolbarColor: SakuinColors.lightPrimary,
-            toolbarWidgetColor: SakuinColors.lightOnBackground,
+            toolbarWidgetColor: SakuinColors.lightOnPrimary,
             initAspectRatio: CropAspectRatioPreset.original,
             lockAspectRatio: false,
           ),

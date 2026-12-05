@@ -93,9 +93,42 @@ class ReceiptScannerService {
       merchant = 'Shopee / ShopeePay';
       walletProvider = 'shopeepay';
       categoryKey = 'shopping';
-    } else if (lines.isNotEmpty) {
-      // Fallback: take first non-empty line as merchant
-      merchant = lines.first;
+    } else if (fullLower.contains('qris')) {
+      merchant = 'Pembayaran QRIS';
+      walletProvider = 'digital';
+      categoryKey = 'food';
+    }
+
+    // Check specific e-receipt patterns like "Transfer ke [Nama]" or "Bayar ke [Merchant]"
+    final transferMatch = RegExp(r'(?:transfer|bayar|kirim)\s+(?:ke|kepada)\s+([a-zA-Z0-9\s.\-_]+)', caseSensitive: false).firstMatch(rawText);
+    if (transferMatch != null && transferMatch.group(1) != null) {
+      final name = transferMatch.group(1)!.split('\n').first.trim();
+      if (name.length > 2 && name.length < 40) {
+        merchant = 'Transfer ke $name';
+      }
+    }
+
+    final merchantMatch = RegExp(r'(?:merchant|penerima|tujuan)\s*[:]\s*([a-zA-Z0-9\s.\-_]+)', caseSensitive: false).firstMatch(rawText);
+    if (merchantMatch != null && merchantMatch.group(1) != null) {
+      final name = merchantMatch.group(1)!.split('\n').first.trim();
+      if (name.length > 2 && name.length < 40) {
+        merchant = name;
+      }
+    }
+
+    // If still default merchant, pick first meaningful line (filtering out status bar / generic system words)
+    if (merchant == 'Struk Pembelian' && lines.isNotEmpty) {
+      final noiseRegex = RegExp(
+        r'(^\d{1,2}[:.]\d{2}|^\d{1,3}%|telkomsel|indosat|xl|smartfren|wifi|lte|4g|5g|berhasil|sukses|status|rincian|detail|bukti|transaksi|struk|nota|referensi|tanggal|waktu)',
+        caseSensitive: false,
+      );
+      for (final line in lines) {
+        final trimmed = line.trim();
+        if (trimmed.length > 2 && !noiseRegex.hasMatch(trimmed) && !trimmed.contains(RegExp(r'^\d+$'))) {
+          merchant = trimmed;
+          break;
+        }
+      }
     }
 
     // 2. Extract Total Amount

@@ -11,19 +11,46 @@ import 'daos/smart_rule_dao.dart';
 import 'daos/subscription_dao.dart';
 import 'daos/currency_rates_dao.dart';
 import 'daos/goal_dao.dart';
+import 'daos/pending_mutation_dao.dart';
+import 'daos/debt_dao.dart';
 import '../constants/category_defaults.dart';
 
 part 'app_database.g.dart';
 
 @DriftDatabase(
-  tables: [Wallets, Categories, Transactions, Budgets, ChatMessages, SmartRules, Subscriptions, CurrencyRates, SavingGoals],
-  daos: [WalletDao, CategoryDao, TransactionDao, BudgetDao, ChatDao, SmartRuleDao, SubscriptionDao, CurrencyRatesDao, GoalDao],
+  tables: [
+    Wallets,
+    Categories,
+    Transactions,
+    Budgets,
+    ChatMessages,
+    SmartRules,
+    Subscriptions,
+    CurrencyRates,
+    SavingGoals,
+    PendingMutations,
+    Debts,
+    DebtPayments,
+  ],
+  daos: [
+    WalletDao,
+    CategoryDao,
+    TransactionDao,
+    BudgetDao,
+    ChatDao,
+    SmartRuleDao,
+    SubscriptionDao,
+    CurrencyRatesDao,
+    GoalDao,
+    PendingMutationDao,
+    DebtDao,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration {
@@ -51,6 +78,15 @@ class AppDatabase extends _$AppDatabase {
         // v3 -> v4: add saving_goals table.
         if (from < 4) {
           await m.createTable(savingGoals);
+        }
+        // v4 -> v5: add pending_mutations table for persistent mutation inbox.
+        if (from < 5) {
+          await m.createTable(pendingMutations);
+        }
+        // v5 -> v6: add debts and debt_payments tables.
+        if (from < 6) {
+          await m.createTable(debts);
+          await m.createTable(debtPayments);
         }
       },
     );

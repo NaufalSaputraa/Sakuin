@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../theme/sakuin_theme_colors.dart';
 
 /// A reusable shimmer skeleton placeholder shown while data loads.
 ///
@@ -170,16 +171,12 @@ class ShimmerSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final baseColor = isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.06);
-    final highlightColor = isDark
-        ? Colors.white.withValues(alpha: 0.12)
-        : Colors.black.withValues(alpha: 0.10);
+    final colors = context.sakuinColors;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final baseColor = colors.bgSubtle;
+    final highlightColor = colors.bgElevated;
 
-    return Container(
+    final box = Container(
       width: width,
       height: height,
       margin: margin,
@@ -187,7 +184,11 @@ class ShimmerSkeleton extends StatelessWidget {
         color: baseColor,
         borderRadius: BorderRadius.circular(borderRadius),
       ),
-    )
+    );
+
+    if (disableAnimations) return box;
+
+    return box
         .animate(
           onPlay: (controller) => controller.repeat(reverse: true),
         )
