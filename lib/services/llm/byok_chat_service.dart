@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../core/utils/result.dart';
+import '../../features/chat/services/sakuin_ai_action_executor.dart';
 import '../../features/settings/domain/ai_provider_config.dart';
 
 class ByokChatService {
@@ -144,9 +145,10 @@ class ByokChatService {
     }
 
     final systemPrompt =
-        'You are Sakuin AI, a concise personal finance assistant. '
+        'You are Sakuin AI, a concise personal finance assistant that can also control the app. '
         'Reply in the same language as the user (Indonesian or English), '
         'ground all numbers strictly in the provided financial facts, and keep advice practical.\n\n'
+        '${SakuinAiActionExecutor.aiActionSystemInstructions}\n\n'
         '$financialContext';
 
     try {

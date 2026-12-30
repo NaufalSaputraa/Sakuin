@@ -6,10 +6,10 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/model_download_constants.dart';
 import '../../../services/llm/model_repository.dart';
 import '../../chat/providers/gemma_chat_provider.dart';
+import '../providers/ai_config_provider.dart';
 
-/// Settings section that drives the on-device LLM model download/status.
-/// Single source of truth for download UI (progress, retry, insufficient
-/// space). The chat screen only consumes the resulting state.
+/// Settings section that drives the on-device LLM model download/status
+/// (supports background download via Android DownloadManager and Pause/Resume).
 class AiModelSection extends ConsumerWidget {
   const AiModelSection({super.key});
 
@@ -18,6 +18,8 @@ class AiModelSection extends ConsumerWidget {
     final theme = Theme.of(context);
     final state = ref.watch(gemmaChatNotifierProvider);
     final notifier = ref.read(gemmaChatNotifierProvider.notifier);
+    final selectedLocalId = ref.watch(aiConfigProvider).selectedLocalModelId;
+    final spec = ModelDownloadConfig.specFor(selectedLocalId);
 
     return Card(
       child: Padding(
@@ -40,7 +42,7 @@ class AiModelSection extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${ModelDownloadConfig.displayName} • ${ModelDownloadConfig.displaySize}',
+                        '${spec.displayName} • ${spec.sizeLabel}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.primary,
                           fontWeight: FontWeight.w500,
@@ -53,14 +55,19 @@ class AiModelSection extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 14),
-            _body(context, state, notifier),
+            _body(context, state, notifier, spec),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(BuildContext context, GemmaChatState state, GemmaChatNotifier notifier) {
+  Widget _body(
+    BuildContext context,
+    GemmaChatState state,
+    GemmaChatNotifier notifier,
+    LocalModelSpec spec,
+  ) {
     final theme = Theme.of(context);
     switch (state.modelState) {
       case ModelState.notDownloaded:
@@ -68,9 +75,7 @@ class AiModelSection extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'llm.notDownloadedDesc'.tr(
-                namedArgs: {'size': ModelDownloadConfig.displaySize},
-              ),
+              'llm.notDownloadedDesc'.tr(namedArgs: {'size': spec.sizeLabel}),
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -96,11 +101,63 @@ class AiModelSection extends ConsumerWidget {
               '${'llm.downloading'.tr()} ${state.downloadedMB} / ${state.totalMB} MB ($pct%)',
               style: theme.textTheme.bodySmall,
             ),
+            const SizedBox(height: 4),
+            Text(
+              'llm.backgroundHint'.tr(),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => notifier.pauseDownload(),
+                  icon: const Icon(Icons.pause_rounded, size: 18),
+                  label: Text('llm.pause'.tr()),
+                ),
+                TextButton.icon(
+                  onPressed: () => notifier.cancelDownload(),
+                  icon: const Icon(Icons.cancel_outlined, size: 18),
+                  label: Text('llm.cancel'.tr()),
+                ),
+              ],
+            ),
+          ],
+        );
+
+      case ModelState.paused:
+        final pct = (state.downloadProgress * 100).toInt();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LinearProgressIndicator(
+              value: state.downloadProgress > 0 ? state.downloadProgress : 0.0,
+              borderRadius: BorderRadius.circular(8),
+            ),
             const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: () => notifier.cancelDownload(),
-              icon: const Icon(Icons.cancel_outlined, size: 18),
-              label: Text('llm.cancel'.tr()),
+            Text(
+              '${'llm.paused'.tr()} • ${state.downloadedMB} / ${state.totalMB} MB ($pct%)',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => notifier.startDownload(),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text('llm.resume'.tr()),
+                ),
+                TextButton.icon(
+                  onPressed: () => notifier.cancelDownload(),
+                  icon: const Icon(Icons.cancel_outlined, size: 18),
+                  label: Text('llm.cancel'.tr()),
+                ),
+              ],
             ),
           ],
         );
@@ -124,10 +181,21 @@ class AiModelSection extends ConsumerWidget {
           children: [
             Text('llm.readyDesc'.tr(), style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
-            FilledButton.tonalIcon(
-              onPressed: () => context.push('/chat'),
-              icon: const Icon(Icons.chat_rounded),
-              label: Text('llm.openChat'.tr()),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => context.push('/chat'),
+                  icon: const Icon(Icons.chat_rounded),
+                  label: Text('llm.openChat'.tr()),
+                ),
+                TextButton.icon(
+                  onPressed: () => notifier.deleteModel(),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text('llm.deleteModel'.tr()),
+                ),
+              ],
             ),
           ],
         );
@@ -196,23 +264,30 @@ class _StatusChip extends StatelessWidget {
         'llm.downloading'.tr(),
         theme.colorScheme.primaryContainer,
       ),
+      ModelState.paused => (
+        'llm.paused'.tr(),
+        theme.colorScheme.secondaryContainer,
+      ),
       ModelState.loading => (
         'llm.loading'.tr(),
         theme.colorScheme.tertiaryContainer,
       ),
       ModelState.ready => (
         'llm.ready'.tr(),
-        theme.colorScheme.primaryContainer,
+        Colors.green.withValues(alpha: 0.2),
       ),
       ModelState.error => (
         'llm.error'.tr(),
         theme.colorScheme.errorContainer,
       ),
     };
-    return Chip(
-      label: Text(label, style: const TextStyle(fontSize: 11)),
-      backgroundColor: bg,
-      visualDensity: VisualDensity.compact,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(label, style: theme.textTheme.labelSmall),
     );
   }
 }

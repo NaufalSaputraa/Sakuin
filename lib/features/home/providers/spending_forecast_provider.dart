@@ -75,6 +75,7 @@ final aiSpendingAdviceProvider = FutureProvider.autoDispose.family<String?, Stri
   if (forecast == null || forecast.topCategory == null) return null;
 
   final gemma = ref.watch(gemmaLlmServiceProvider);
+  if (!gemma.isEngineReady) return null;
   final downloaded = await gemma.isModelDownloaded();
   if (!downloaded) return null;
 

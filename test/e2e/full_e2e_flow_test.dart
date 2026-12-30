@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:sakuin_app/core/constants/model_download_constants.dart';
 import 'package:sakuin_app/core/database/app_database.dart';
 import 'package:sakuin_app/core/theme/app_theme.dart';
 import 'package:sakuin_app/core/utils/result.dart';
@@ -22,6 +23,7 @@ import 'package:sakuin_app/features/settings/domain/ai_provider_config.dart';
 import 'package:sakuin_app/features/settings/providers/ai_config_provider.dart';
 import 'package:sakuin_app/features/wallets/providers/wallet_providers.dart';
 import 'package:sakuin_app/services/llm/byok_chat_service.dart';
+import 'package:sakuin_app/services/llm/gemma_llm_service.dart';
 import 'package:sakuin_app/services/llm/model_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -207,6 +209,104 @@ void main() {
       expect(repo.lastError, 'llm.verifyFailed');
       expect(repo.currentState, ModelState.error);
       expect(File(await repo.getModelPath()).existsSync(), isFalse);
+    });
+
+    test('supports lightweight Qwen specs and pause/cancel state transitions', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sakuin_e2e_pause_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      final repo = _FakeModelRepository(directoryProvider: () async => tempDir);
+      addTearDown(repo.dispose);
+
+      expect(ModelDownloadConfig.specFor('qwen3-0.6b').fileName, 'qwen3-0.6b.litertlm');
+      expect(ModelDownloadConfig.specFor('qwen2.5-1.5b').fileName, 'qwen2.5-1.5b-q8.litertlm');
+
+      await repo.setActiveModel('qwen3-0.6b');
+      expect(repo.activeSpec.id, 'qwen3-0.6b');
+
+      // Simulate existing partial file -> pause preserves it, cancel removes it
+      final partFile = File('${await repo.getModelPath()}.download');
+      await partFile.writeAsBytes([1, 2, 3, 4]);
+      await repo.pauseDownload();
+      expect(repo.currentState, ModelState.paused);
+      expect(await partFile.exists(), isTrue);
+
+      await repo.cancelDownload();
+      expect(repo.currentState, ModelState.notDownloaded);
+      expect(await partFile.exists(), isFalse);
+    });
+
+    test('emits progressStream updates and syncs selectedLocalModelId into GemmaChatNotifier', () async {
+      SharedPreferences.setMockInitialValues({});
+      final tempDir = await Directory.systemTemp.createTemp('sakuin_e2e_sync_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      final payload = utf8.encode('stream-progress-regression-bytes');
+      final dio = Dio()..httpClientAdapter = _StubHttpClientAdapter(payload);
+      final repo = _FakeModelRepository(
+        dio: dio,
+        directoryProvider: () async => tempDir,
+      );
+      addTearDown(repo.dispose);
+
+      final progressEvents = <({int downloaded, int total})>[];
+      final sub = repo.progressStream.listen(progressEvents.add);
+      addTearDown(sub.cancel);
+
+      final container = ProviderContainer(
+        overrides: [
+          modelRepositoryProvider.overrideWithValue(repo),
+          byokChatServiceProvider.overrideWithValue(_NoKeyByokChatService()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Instantiate GemmaChatNotifier so it listens to aiConfigProvider & progressStream
+      container.read(gemmaChatNotifierProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.activeSpec.id, 'qwen3-0.6b');
+
+      await container
+          .read(aiConfigProvider.notifier)
+          .setSelectedLocalModel('qwen2.5-1.5b');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(repo.activeSpec.id, 'qwen2.5-1.5b');
+
+      await container.read(gemmaChatNotifierProvider.notifier).startDownload();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(progressEvents, isNotEmpty);
+      expect(
+        progressEvents.any((e) => e.downloaded == payload.length && e.total == payload.length),
+        isTrue,
+      );
+    });
+
+    test('deleteModel removes downloaded model file and GemmaLlmService stays cold on launch', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sakuin_e2e_delete_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      final repo = _FakeModelRepository(directoryProvider: () async => tempDir);
+      addTearDown(repo.dispose);
+
+      final modelFile = File(await repo.getModelPath());
+      await modelFile.writeAsBytes([1, 2, 3, 4, 5]);
+      expect(await repo.isModelDownloaded(), isTrue);
+
+      final service = GemmaLlmService(repo);
+      addTearDown(service.dispose);
+      // Even when the model file exists on disk, Home Screen must NOT auto-boot the engine.
+      expect(service.isEngineReady, isFalse);
+
+      await repo.deleteModel();
+      expect(await modelFile.exists(), isFalse);
+      expect(repo.currentState, ModelState.notDownloaded);
     });
   });
 

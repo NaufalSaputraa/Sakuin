@@ -33,9 +33,19 @@ class ByokModelCatalog {
 
   static const List<LocalModelOption> localModels = [
     LocalModelOption(
+      id: 'qwen3-0.6b',
+      displayName: 'Qwen 3 0.6B (Ultra-Light)',
+      sizeLabel: '~585 MB',
+    ),
+    LocalModelOption(
+      id: 'qwen2.5-1.5b',
+      displayName: 'Qwen 2.5 1.5B (Balanced)',
+      sizeLabel: '~1.49 GB',
+    ),
+    LocalModelOption(
       id: 'gemma-4-e2b',
       displayName: 'Gemma 4 E2B',
-      sizeLabel: '~2.4 GB',
+      sizeLabel: '~2.39 GB',
     ),
     LocalModelOption(
       id: 'gemma-4-e4b',
@@ -185,7 +195,7 @@ class AiProviderConfig {
     this.engineMode = AiEngineMode.local,
     this.provider = ByokProvider.gemini,
     this.selectedModelId = 'gemini-3.8-flash',
-    this.selectedLocalModelId = 'gemma-4-e2b',
+    this.selectedLocalModelId = 'qwen3-0.6b',
     this.customBaseUrl = '',
     this.hasApiKey = false,
     this.fetchedModels = const [],

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/sakuin_theme_colors.dart';
 import '../../../core/theme/typography.dart';
+import '../../chat/providers/gemma_chat_provider.dart';
 import '../domain/ai_provider_config.dart';
 import '../providers/ai_config_provider.dart';
 import 'ai_model_section.dart';
@@ -378,9 +379,11 @@ class _AiByokConfigScreenState extends ConsumerState<AiByokConfigScreen> {
             for (var i = 0; i < ByokModelCatalog.localModels.length; i++) ...[
               if (i > 0) Divider(height: 1, color: colors.borderHairline),
               ListTile(
-                onTap: () => notifier.setSelectedLocalModel(
-                  ByokModelCatalog.localModels[i].id,
-                ),
+                onTap: () {
+                  final modelId = ByokModelCatalog.localModels[i].id;
+                  notifier.setSelectedLocalModel(modelId);
+                  ref.read(gemmaChatNotifierProvider.notifier).setActiveModel(modelId);
+                },
                 leading: Icon(
                   config.selectedLocalModelId ==
                           ByokModelCatalog.localModels[i].id

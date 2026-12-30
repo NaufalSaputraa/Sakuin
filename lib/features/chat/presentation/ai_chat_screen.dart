@@ -21,14 +21,15 @@ import '../../../core/routing/app_router.dart';
 import '../../../core/theme/sakuin_theme_colors.dart';
 import '../../../core/theme/typography.dart';
 import '../../../services/llm/byok_chat_service.dart';
-import '../../../services/ml/indonesian_regex_parser.dart';
 import '../../../services/ml/parsed_transaction.dart';
 import '../../../services/ml/text_parser_service.dart';
 import '../../../services/llm/model_repository.dart';
 import '../../settings/domain/ai_provider_config.dart';
 import '../../settings/providers/ai_config_provider.dart';
+import '../domain/sakuin_ai_action.dart';
 import '../providers/chat_providers.dart';
 import '../providers/gemma_chat_provider.dart';
+import '../services/sakuin_ai_action_executor.dart';
 import 'widgets/chat_batch_preview_card.dart';
 import 'widgets/chat_markdown_text.dart';
 
@@ -45,6 +46,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   bool _isTyping = false;
   bool _isSavingBatch = false;
   List<ParsedTransaction> _pendingBatch = [];
+  SakuinAiAction? _pendingAction;
   Timer? _scrollTimer;
 
   @override
@@ -113,14 +115,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final snapshot = await _loadLiveFinancialSnapshot();
     final isEng = _isEnglish(text);
 
-    // 2a. Explicit Budget Mutation Intent
-    final budgetUpdateReply = await _tryHandleBudgetUpdateIntent(
-      text: text,
-      snapshot: snapshot,
-      isEng: isEng,
-    );
-    if (budgetUpdateReply != null) {
-      await chatRepo.addMessage(content: budgetUpdateReply, isUser: false);
+    // 2a. Direct Full App Control Command (Smart Rules, Wallets, Budgets, Goals, Debts, Subscriptions, Settings)
+    final directAction = SakuinAiActionExecutor.parseDirectCommand(text);
+    if (directAction != null && mounted) {
+      if (directAction.requiresConfirmation) {
+        setState(() {
+          _pendingAction = directAction;
+          _isTyping = false;
+        });
+        _scrollToBottom();
+        return;
+      }
+      final execRes = await SakuinAiActionExecutor.executeAction(
+        ref,
+        context,
+        directAction,
+        isEng: isEng,
+      );
+      await chatRepo.addMessage(content: execRes.message, isUser: false);
       if (mounted) setState(() => _isTyping = false);
       _scrollToBottom();
       return;
@@ -206,7 +218,35 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       }
     }
 
-    await chatRepo.addMessage(content: response, isUser: false);
+    // 4. Execute any `sakuin_action` blocks emitted by BYOK/Local LLM
+    final parsedActions = SakuinAiActionExecutor.parseActionsFromLlmReply(response);
+    response = parsedActions.cleanText;
+    if (parsedActions.actions.isNotEmpty && mounted) {
+      final results = <String>[];
+      for (final act in parsedActions.actions) {
+        if (act.requiresConfirmation) {
+          setState(() => _pendingAction = act);
+        } else {
+          final execRes = await SakuinAiActionExecutor.executeAction(
+            ref,
+            context,
+            act,
+            isEng: isEng,
+          );
+          results.add(execRes.message);
+        }
+      }
+      if (results.isNotEmpty) {
+        response = [
+          if (response.isNotEmpty) response,
+          ...results,
+        ].join('\n\n');
+      }
+    }
+
+    if (response.isNotEmpty) {
+      await chatRepo.addMessage(content: response, isUser: false);
+    }
     if (mounted) setState(() => _isTyping = false);
     _scrollToBottom();
   }
@@ -358,52 +398,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       remainingBudget: limit - expense,
       recentTransactions: sortedRecent.take(5).toList(),
     );
-  }
-
-  Future<String?> _tryHandleBudgetUpdateIntent({
-    required String text,
-    required _LiveFinancialSnapshot snapshot,
-    required bool isEng,
-  }) async {
-    final lower = text.trim().toLowerCase();
-    final isQuestion = lower.contains('?') ||
-        RegExp(r'\b(bukankah|apakah|kenapa|berapa|what|is|are|was|were)\b')
-            .hasMatch(lower);
-    if (isQuestion) return null;
-
-    final hasVerb = RegExp(
-      r'\b(ubah|ganti|set|atur|update|change|jadikan)\b',
-    ).hasMatch(lower);
-    final hasBudgetWord = RegExp(
-      r'\b(budget|anggaran|limit)\b',
-    ).hasMatch(lower);
-    if (!hasVerb || !hasBudgetWord) return null;
-
-    final parsed = IndonesianRegexParser.parse(text);
-    final newAmount = parsed.amount;
-    if (newAmount == null || newAmount <= 0) return null;
-
-    final budgetRepo = ref.read(budgetRepositoryProvider);
-    final existing = snapshot.activeGlobalBudget;
-    final res = existing != null
-        ? await budgetRepo.updateBudget(existing.copyWith(amount: newAmount))
-        : await budgetRepo.createBudget(
-            name: 'Monthly Budget',
-            budgetType: BudgetType.limit,
-            amount: newAmount,
-            period: 'monthly',
-          );
-
-    if (res.isFailure) return null;
-
-    ref.invalidate(activeBudgetsProvider);
-    ref.invalidate(primaryBudgetProvider);
-    await HapticFeedback.mediumImpact();
-
-    final formatted = RupiahFormatter.format(newAmount);
-    return isEng
-        ? '✅ **Monthly budget updated** to **$formatted**.'
-        : '✅ **Anggaran bulanan diperbarui** menjadi **$formatted**.';
   }
 
   String _buildFinancialContext(_LiveFinancialSnapshot snapshot) {
@@ -666,6 +660,29 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         ),
                       ],
                     ),
+              ),
+
+            if (_pendingAction != null)
+              _PendingActionConfirmCard(
+                action: _pendingAction!,
+                onCancel: () => setState(() => _pendingAction = null),
+                onConfirm: () async {
+                  final act = _pendingAction!;
+                  setState(() => _pendingAction = null);
+                  final isEng =
+                      (Localizations.maybeLocaleOf(context)?.languageCode ?? 'id') == 'en';
+                  final execRes = await SakuinAiActionExecutor.executeAction(
+                    ref,
+                    context,
+                    act,
+                    isEng: isEng,
+                    bypassConfirmation: true,
+                  );
+                  await ref
+                      .read(chatRepositoryProvider)
+                      .addMessage(content: execRes.message, isUser: false);
+                  _scrollToBottom();
+                },
               ),
 
             if (_pendingBatch.isNotEmpty)
@@ -961,4 +978,67 @@ class _LiveFinancialSnapshot {
     required this.remainingBudget,
     required this.recentTransactions,
   });
+}
+
+class _PendingActionConfirmCard extends StatelessWidget {
+  const _PendingActionConfirmCard({
+    required this.action,
+    required this.onConfirm,
+    required this.onCancel,
+  });
+
+  final SakuinAiAction action;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  action.summary,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: onCancel,
+                child: Text('common.cancel'.tr()),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: onConfirm,
+                style: FilledButton.styleFrom(
+                  backgroundColor: theme.colorScheme.error,
+                  foregroundColor: theme.colorScheme.onError,
+                ),
+                child: Text('chat.confirm_action'.tr()),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

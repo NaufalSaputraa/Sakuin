@@ -12,6 +12,7 @@ import '../../../core/theme/sakuin_theme_colors.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../services/notifications/notification_service.dart';
+import '../../../services/update/app_update_service.dart';
 import '../../budget/domain/budget_model.dart';
 import '../../budget/providers/budget_providers.dart';
 import '../../chat/providers/chat_providers.dart';
@@ -563,6 +564,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
+      const SizedBox(height: 4),
+      const _AppUpdateTile(),
       const SizedBox(height: 40),
     ];
 
@@ -1105,4 +1108,134 @@ class _AccentSwatch {
   final Color darkPrimary;
 
   const _AccentSwatch(this.name, this.lightPrimary, this.darkPrimary);
+}
+
+class _AppUpdateTile extends ConsumerWidget {
+  const _AppUpdateTile();
+
+  Future<void> _handleCheckUpdate(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(appUpdateProvider.notifier);
+    final res = await notifier.checkForUpdate();
+    if (!context.mounted) return;
+
+    res.when(
+      success: (info) {
+        if (info == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('settings.up_to_date'.tr())),
+          );
+          return;
+        }
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => _UpdateDialog(info: info),
+        );
+      },
+      failure: (err) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${'settings.update_failed'.tr()}: ${err.message}')),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(appUpdateProvider);
+    final available = state.availableUpdate;
+
+    return ListTile(
+      leading: state.isChecking
+          ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              available != null
+                  ? Icons.system_update_rounded
+                  : Icons.update_rounded,
+            ),
+      title: Text('settings.check_updates'.tr()),
+      subtitle: Text(
+        available != null
+            ? 'settings.update_available'.tr(namedArgs: {'version': available.version})
+            : 'settings.check_updates_desc'.tr(),
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      onTap: state.isChecking ? null : () => _handleCheckUpdate(context, ref),
+    );
+  }
+}
+
+class _UpdateDialog extends ConsumerWidget {
+  const _UpdateDialog({required this.info});
+  final AppUpdateInfo info;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(appUpdateProvider);
+    final pct = (state.downloadProgress * 100).toInt();
+
+    return AlertDialog(
+      title: Text('settings.update_available'.tr(namedArgs: {'version': info.version})),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (info.sizeLabel.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '${info.assetName} • ${info.sizeLabel}',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+            if (info.releaseNotes.isNotEmpty)
+              Text(info.releaseNotes, style: Theme.of(context).textTheme.bodySmall),
+            if (state.isDownloading) ...[
+              const SizedBox(height: 16),
+              LinearProgressIndicator(
+                value: state.downloadProgress > 0 ? state.downloadProgress : null,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              const SizedBox(height: 6),
+              Text('$pct%', style: Theme.of(context).textTheme.labelSmall),
+            ],
+            if (state.errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                state.errorMessage!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: state.isDownloading ? null : () => Navigator.of(context).pop(),
+          child: Text('common.cancel'.tr()),
+        ),
+        FilledButton.icon(
+          onPressed: state.isDownloading
+              ? null
+              : () async {
+                  final res = await ref
+                      .read(appUpdateProvider.notifier)
+                      .downloadAndInstall(info);
+                  if (res.isSuccess && context.mounted) {
+                    Navigator.of(context).pop();
+                  }
+                },
+          icon: const Icon(Icons.download_rounded, size: 18),
+          label: Text('settings.download_install'.tr()),
+        ),
+      ],
+    );
+  }
 }

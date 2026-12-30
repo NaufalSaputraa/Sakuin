@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../services/llm/model_repository.dart';
 import '../../../services/llm/gemma_llm_service.dart';
 import '../../categories/providers/category_providers.dart';
+import '../../settings/providers/ai_config_provider.dart';
 import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/providers/transaction_providers.dart';
 import '../../wallets/providers/wallet_providers.dart';
@@ -64,30 +65,90 @@ class GemmaChatState {
 /// Notifier coordinating model download state and on-device generation.
 class GemmaChatNotifier extends Notifier<GemmaChatState> {
   late final ModelRepository _repo;
+  bool _disposed = false;
 
   @override
   GemmaChatState build() {
+    _disposed = false;
     _repo = ref.watch(modelRepositoryProvider);
+    ref.onDispose(() => _disposed = true);
 
-    // Keep modelState in sync with the repository stream.
+    // Keep modelState (and progress/error snapshots) in sync with the repository stream.
     ref.listen<AsyncValue<ModelState>>(modelStateStreamProvider, (_, next) {
       next.whenData((s) {
-        state = state.copyWith(modelState: s, clearError: s != ModelState.error);
+        if (_disposed) return;
+        state = state.copyWith(
+          modelState: s,
+          downloadedMB: (_repo.lastDownloadedBytes / (1024 * 1024)).round(),
+          totalMB: (_repo.lastTotalBytes / (1024 * 1024)).round(),
+          downloadProgress: _repo.lastTotalBytes > 0
+              ? (_repo.lastDownloadedBytes / _repo.lastTotalBytes).clamp(0.0, 1.0)
+              : 0.0,
+          error: s == ModelState.error ? _repo.lastError : null,
+          clearError: s != ModelState.error,
+        );
       });
     });
 
-    return GemmaChatState.initial(_repo.currentState);
+    final progressSub = _repo.progressStream.listen((p) {
+      if (_disposed) return;
+      state = state.copyWith(
+        downloadedMB: (p.downloaded / (1024 * 1024)).round(),
+        totalMB: (p.total / (1024 * 1024)).round(),
+        downloadProgress: p.total > 0 ? (p.downloaded / p.total).clamp(0.0, 1.0) : 0.0,
+      );
+    });
+    ref.onDispose(progressSub.cancel);
+
+    ref.listen<String>(
+      aiConfigProvider.select((c) => c.selectedLocalModelId),
+      (_, nextId) {
+        if (!_disposed && nextId != _repo.activeSpec.id) {
+          setActiveModel(nextId);
+        }
+      },
+    );
+
+    final initialModelId = ref.read(aiConfigProvider).selectedLocalModelId;
+    if (initialModelId != _repo.activeSpec.id) {
+      Future.microtask(() {
+        if (!_disposed) setActiveModel(initialModelId);
+      });
+    }
+
+    return GemmaChatState.initial(_repo.currentState).copyWith(
+      downloadedMB: (_repo.lastDownloadedBytes / (1024 * 1024)).round(),
+      totalMB: (_repo.lastTotalBytes / (1024 * 1024)).round(),
+      downloadProgress: _repo.lastTotalBytes > 0
+          ? (_repo.lastDownloadedBytes / _repo.lastTotalBytes).clamp(0.0, 1.0)
+          : 0.0,
+    );
+  }
+
+  Future<void> setActiveModel(String modelId) async {
+    await _repo.setActiveModel(modelId);
+    if (_disposed) return;
+    state = state.copyWith(
+      modelState: _repo.currentState,
+      downloadedMB: (_repo.lastDownloadedBytes / (1024 * 1024)).round(),
+      totalMB: (_repo.lastTotalBytes / (1024 * 1024)).round(),
+      downloadProgress: _repo.lastTotalBytes > 0
+          ? (_repo.lastDownloadedBytes / _repo.lastTotalBytes).clamp(0.0, 1.0)
+          : 0.0,
+      clearError: true,
+    );
   }
 
   Future<void> startDownload() async {
-    state = state.copyWith(
-      clearError: true,
-    );
+    state = state.copyWith(clearError: true);
+    await GemmaLlmService.clearCrashMark(_repo.activeSpec.id);
+    if (_disposed) return;
     final result = await _repo.startDownload(
       onProgress: (received, total) {
+        if (_disposed) return;
         final totalMb = (total / (1024 * 1024)).round();
         final receivedMb = (received / (1024 * 1024)).round();
-        final progress = total > 0 ? received / total : 0.0;
+        final progress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
         state = state.copyWith(
           downloadedMB: receivedMb,
           totalMB: totalMb,
@@ -95,13 +156,48 @@ class GemmaChatNotifier extends Notifier<GemmaChatState> {
         );
       },
     );
-    if (result.isFailure) {
+    if (_disposed) return;
+    if (result.isFailure && _repo.currentState == ModelState.error) {
       state = state.copyWith(error: result.errorOrNull?.message);
     }
   }
 
-  void cancelDownload() {
-    _repo.cancelDownload();
+  Future<void> pauseDownload() async {
+    await _repo.pauseDownload();
+    if (_disposed) return;
+    state = state.copyWith(
+      modelState: ModelState.paused,
+      downloadedMB: (_repo.lastDownloadedBytes / (1024 * 1024)).round(),
+      totalMB: (_repo.lastTotalBytes / (1024 * 1024)).round(),
+      downloadProgress: _repo.lastTotalBytes > 0
+          ? (_repo.lastDownloadedBytes / _repo.lastTotalBytes).clamp(0.0, 1.0)
+          : 0.0,
+      clearError: true,
+    );
+  }
+
+  Future<void> cancelDownload() async {
+    await _repo.cancelDownload();
+    if (_disposed) return;
+    state = state.copyWith(
+      modelState: ModelState.notDownloaded,
+      downloadProgress: 0.0,
+      downloadedMB: 0,
+      clearError: true,
+    );
+  }
+
+  Future<void> deleteModel() async {
+    ref.read(gemmaLlmServiceProvider).dispose();
+    await GemmaLlmService.clearCrashMark(_repo.activeSpec.id);
+    await _repo.deleteModel();
+    if (_disposed) return;
+    state = state.copyWith(
+      modelState: ModelState.notDownloaded,
+      downloadProgress: 0.0,
+      downloadedMB: 0,
+      clearError: true,
+    );
   }
 
   Future<void> refreshModelState() async {
