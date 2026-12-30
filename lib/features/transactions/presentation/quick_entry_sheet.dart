@@ -961,7 +961,10 @@ class _QuickEntrySheetState extends ConsumerState<QuickEntrySheet> {
             decoration: InputDecoration(
               isDense: true,
               hintText: 'input.placeholder'.tr(),
+              filled: false,
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               contentPadding: EdgeInsets.zero,
               hintStyle: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.textMuted,
@@ -1017,7 +1020,10 @@ class _QuickEntrySheetState extends ConsumerState<QuickEntrySheet> {
                   ),
                   decoration: InputDecoration(
                     isDense: true,
+                    filled: false,
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
                     hintText: 'input.default_title'.tr(),
                   ),
@@ -1034,7 +1040,10 @@ class _QuickEntrySheetState extends ConsumerState<QuickEntrySheet> {
             style: theme.textTheme.bodySmall,
             decoration: InputDecoration(
               isDense: true,
+              filled: false,
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               contentPadding: EdgeInsets.zero,
               hintText: 'input.note'.tr(),
               prefixIcon: Icon(

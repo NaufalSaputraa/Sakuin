@@ -250,12 +250,28 @@ class ByokChatService {
       }
       return Success(ByokChatResponse(text: text, modelId: modelId));
     } on DioException catch (e) {
-      return Failure(
-        ParseError(e.message ?? 'Network error calling AI provider'),
-      );
+      return Failure(ParseError(_formatDioError(e)));
     } catch (e) {
       return Failure(ParseError(e.toString()));
     }
+  }
+
+  String _formatDioError(DioException e) {
+    final status = e.response?.statusCode;
+    final data = e.response?.data;
+    String? providerMsg;
+    if (data is Map) {
+      final errObj = data['error'];
+      if (errObj is Map && errObj['message'] is String) {
+        providerMsg = (errObj['message'] as String).trim();
+      } else if (data['message'] is String) {
+        providerMsg = (data['message'] as String).trim();
+      }
+    }
+    final detail = (providerMsg != null && providerMsg.isNotEmpty)
+        ? providerMsg
+        : (e.message ?? e.type.name);
+    return status != null ? 'HTTP $status: $detail' : detail;
   }
 }
 

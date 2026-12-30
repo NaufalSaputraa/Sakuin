@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,9 +8,11 @@ import '../domain/chat_message_model.dart';
 import '../../../core/providers/navigation_providers.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
+import '../../budget/domain/budget_model.dart';
 import '../../budget/providers/budget_providers.dart';
 import '../../categories/domain/category_model.dart';
 import '../../categories/providers/category_providers.dart';
+import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/presentation/quick_entry_sheet.dart';
 import '../../transactions/providers/transaction_providers.dart';
 import '../../wallets/domain/wallet_model.dart';
@@ -18,6 +21,7 @@ import '../../../core/routing/app_router.dart';
 import '../../../core/theme/sakuin_theme_colors.dart';
 import '../../../core/theme/typography.dart';
 import '../../../services/llm/byok_chat_service.dart';
+import '../../../services/ml/indonesian_regex_parser.dart';
 import '../../../services/ml/parsed_transaction.dart';
 import '../../../services/ml/text_parser_service.dart';
 import '../../../services/llm/model_repository.dart';
@@ -41,9 +45,11 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   bool _isTyping = false;
   bool _isSavingBatch = false;
   List<ParsedTransaction> _pendingBatch = [];
+  Timer? _scrollTimer;
 
   @override
   void dispose() {
+    _scrollTimer?.cancel();
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -61,19 +67,31 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   bool _isEnglish(String text) {
     final lower = text.toLowerCase();
-    final engKeywords = RegExp(r'\b(how|what|my|budget|spend|spent|record|balance|money|please|can|you|advice|tips)\b');
+    final idKeywords = RegExp(
+      r'\b(ubah|ganti|atur|bulanan|jadi|saldo|dompet|pengeluaran|uang|juta|ribu|berapa|cek|catat|catatkan|saya|aku|kamu|bulan|ini|anggaran|hemat|rekap|saran|bukankah|apakah)\b',
+    );
+    if (idKeywords.hasMatch(lower)) return false;
+    final engKeywords = RegExp(r'\b(how|what|my|budget|spend|spent|record|balance|money|please|can|you|advice|tips|update|change|set)\b');
     return engKeywords.hasMatch(lower);
   }
 
   void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void jumpOrAnimate() {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
       }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      jumpOrAnimate();
+      _scrollTimer?.cancel();
+      _scrollTimer = Timer(const Duration(milliseconds: 80), () {
+        if (mounted) jumpOrAnimate();
+      });
     });
   }
 
@@ -92,15 +110,23 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       _isTyping = true;
     });
 
-    final totalBalance = ref.read(totalBalanceProvider).asData?.value ?? 0.0;
-    final income = ref.read(currentMonthIncomeProvider).asData?.value ?? 0.0;
-    final expense = ref.read(currentMonthExpenseProvider).asData?.value ?? 0.0;
-    final budget = ref.read(primaryBudgetProvider).asData?.value;
-    final limit = budget?.amount ?? 3000000.0;
-    final remainingBudget = limit - expense;
+    final snapshot = await _loadLiveFinancialSnapshot();
     final isEng = _isEnglish(text);
 
-    // 2. Action Intent: Parse & preview before saving
+    // 2a. Explicit Budget Mutation Intent
+    final budgetUpdateReply = await _tryHandleBudgetUpdateIntent(
+      text: text,
+      snapshot: snapshot,
+      isEng: isEng,
+    );
+    if (budgetUpdateReply != null) {
+      await chatRepo.addMessage(content: budgetUpdateReply, isUser: false);
+      if (mounted) setState(() => _isTyping = false);
+      _scrollToBottom();
+      return;
+    }
+
+    // 2b. Transaction Action Intent: Parse & preview before saving
     if (_isActionIntent(text)) {
       final parser = ref.read(textParserServiceProvider);
       final batchResults = await parser.parseBatchText(text: text);
@@ -123,13 +149,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     // 3. Conversational: use BYOK Cloud if configured, else on-device Gemma if READY, else rule-based fallback.
     String response;
     final aiConfig = ref.read(aiConfigProvider);
-    final financialContext = _buildFinancialContext(
-      totalBalance: totalBalance,
-      income: income,
-      expense: expense,
-      limit: limit,
-      remainingBudget: remainingBudget,
-    );
+    final financialContext = _buildFinancialContext(snapshot);
 
     if (aiConfig.engineMode == AiEngineMode.byok && aiConfig.hasApiKey) {
       final byokService = ref.read(byokChatServiceProvider);
@@ -143,25 +163,23 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         );
         response = byokResult.when(
           success: (res) => res.text,
-          failure: (_) => _ruleBasedResponse(
-            text: text,
-            isEng: isEng,
-            totalBalance: totalBalance,
-            income: income,
-            expense: expense,
-            limit: limit,
-            remainingBudget: remainingBudget,
-          ),
+          failure: (err) {
+            final fallback = _ruleBasedResponse(
+              text: text,
+              isEng: isEng,
+              snapshot: snapshot,
+            );
+            final prefix = isEng
+                ? '⚠️ *BYOK (${aiConfig.selectedModelId}) failed: ${err.message}. Answering from your local data:*\n\n'
+                : '⚠️ *BYOK (${aiConfig.selectedModelId}) gagal: ${err.message}. Menjawab dari data lokalmu:*\n\n';
+            return '$prefix$fallback';
+          },
         );
       } else {
         response = _ruleBasedResponse(
           text: text,
           isEng: isEng,
-          totalBalance: totalBalance,
-          income: income,
-          expense: expense,
-          limit: limit,
-          remainingBudget: remainingBudget,
+          snapshot: snapshot,
         );
       }
     } else {
@@ -177,21 +195,13 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             : _ruleBasedResponse(
                 text: text,
                 isEng: isEng,
-                totalBalance: totalBalance,
-                income: income,
-                expense: expense,
-                limit: limit,
-                remainingBudget: remainingBudget,
+                snapshot: snapshot,
               );
       } else {
         response = _ruleBasedResponse(
           text: text,
           isEng: isEng,
-          totalBalance: totalBalance,
-          income: income,
-          expense: expense,
-          limit: limit,
-          remainingBudget: remainingBudget,
+          snapshot: snapshot,
         );
       }
     }
@@ -262,7 +272,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
     if (createdTitles.isNotEmpty) {
       await HapticFeedback.mediumImpact();
-      final isEng = mounted && context.locale.languageCode == 'en';
+      final isEng = mounted &&
+          (Localizations.maybeLocaleOf(context)?.languageCode ?? 'id') == 'en';
       final reply = isEng
           ? '✅ **Successfully recorded ${createdTitles.length} transaction(s)** (Total: **${RupiahFormatter.format(totalBatch)}**):\n\n${createdTitles.join("\n")}\n\nYour balance and budget limits have been updated.'
           : '✅ **Berhasil mencatat ${createdTitles.length} transaksi** (Total: **${RupiahFormatter.format(totalBatch)}**):\n\n${createdTitles.join("\n")}\n\nSaldo dompet dan anggaran bulananmu telah diperbarui.';
@@ -298,36 +309,160 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     _scrollToBottom();
   }
 
-  String _buildFinancialContext({
-    required double totalBalance,
-    required double income,
-    required double expense,
-    required double limit,
-    required double remainingBudget,
-  }) {
-    return '''
-Financial facts (absolute, do not contradict):
-- Total Balance: Rp ${totalBalance.toStringAsFixed(0)}
-- Monthly Income: Rp ${income.toStringAsFixed(0)}
-- Monthly Expense: Rp ${expense.toStringAsFixed(0)}
-- Budget Limit: Rp ${limit.toStringAsFixed(0)}
-- Remaining Budget: Rp ${remainingBudget.toStringAsFixed(0)}
-''';
+  Future<_LiveFinancialSnapshot> _loadLiveFinancialSnapshot() async {
+    final walletsRes = await ref.read(walletRepositoryProvider).getAll();
+    final activeWallets = (walletsRes.valueOrNull ?? const <WalletModel>[])
+        .where((w) => w.isActive)
+        .toList();
+    final totalBalance =
+        activeWallets.fold<double>(0.0, (sum, w) => sum + w.balance);
+
+    final budgetsRes = await ref.read(budgetRepositoryProvider).getActiveBudgets();
+    final activeBudgets = budgetsRes.valueOrNull ?? const <BudgetModel>[];
+    final activeGlobalBudget = activeBudgets
+            .where((b) => b.categoryId == null)
+            .firstOrNull ??
+        activeBudgets.firstOrNull;
+    final hasBudget = activeGlobalBudget != null;
+    final limit = activeGlobalBudget?.amount ?? 3000000.0;
+
+    final now = DateTime.now();
+    final startOfMonth = DateTime(now.year, now.month, 1);
+    final endOfMonth = DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999);
+    final txRes = await ref
+        .read(transactionRepositoryProvider)
+        .getByDateRange(startOfMonth, endOfMonth);
+    final monthTx = txRes.valueOrNull ?? const <TransactionModel>[];
+
+    double income = 0.0;
+    double expense = 0.0;
+    for (final tx in monthTx) {
+      if (tx.isIncome) {
+        income += tx.amountBase;
+      } else if (tx.isExpense) {
+        expense += tx.amountBase;
+      }
+    }
+
+    final sortedRecent = List<TransactionModel>.from(monthTx)
+      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+
+    return _LiveFinancialSnapshot(
+      wallets: activeWallets,
+      totalBalance: totalBalance,
+      activeGlobalBudget: activeGlobalBudget,
+      hasBudget: hasBudget,
+      limit: limit,
+      income: income,
+      expense: expense,
+      remainingBudget: limit - expense,
+      recentTransactions: sortedRecent.take(5).toList(),
+    );
+  }
+
+  Future<String?> _tryHandleBudgetUpdateIntent({
+    required String text,
+    required _LiveFinancialSnapshot snapshot,
+    required bool isEng,
+  }) async {
+    final lower = text.trim().toLowerCase();
+    final isQuestion = lower.contains('?') ||
+        RegExp(r'\b(bukankah|apakah|kenapa|berapa|what|is|are|was|were)\b')
+            .hasMatch(lower);
+    if (isQuestion) return null;
+
+    final hasVerb = RegExp(
+      r'\b(ubah|ganti|set|atur|update|change|jadikan)\b',
+    ).hasMatch(lower);
+    final hasBudgetWord = RegExp(
+      r'\b(budget|anggaran|limit)\b',
+    ).hasMatch(lower);
+    if (!hasVerb || !hasBudgetWord) return null;
+
+    final parsed = IndonesianRegexParser.parse(text);
+    final newAmount = parsed.amount;
+    if (newAmount == null || newAmount <= 0) return null;
+
+    final budgetRepo = ref.read(budgetRepositoryProvider);
+    final existing = snapshot.activeGlobalBudget;
+    final res = existing != null
+        ? await budgetRepo.updateBudget(existing.copyWith(amount: newAmount))
+        : await budgetRepo.createBudget(
+            name: 'Monthly Budget',
+            budgetType: BudgetType.limit,
+            amount: newAmount,
+            period: 'monthly',
+          );
+
+    if (res.isFailure) return null;
+
+    ref.invalidate(activeBudgetsProvider);
+    ref.invalidate(primaryBudgetProvider);
+    await HapticFeedback.mediumImpact();
+
+    final formatted = RupiahFormatter.format(newAmount);
+    return isEng
+        ? '✅ **Monthly budget updated** to **$formatted**.'
+        : '✅ **Anggaran bulanan diperbarui** menjadi **$formatted**.';
+  }
+
+  String _buildFinancialContext(_LiveFinancialSnapshot snapshot) {
+    final buf = StringBuffer()
+      ..writeln('Financial facts (absolute, do not contradict):')
+      ..writeln('- Total Balance: Rp ${snapshot.totalBalance.toStringAsFixed(0)}');
+
+    if (snapshot.wallets.isNotEmpty) {
+      buf.writeln('- Wallets:');
+      for (final w in snapshot.wallets) {
+        buf.writeln('  - ${w.name}: Rp ${w.balance.toStringAsFixed(0)}');
+      }
+    }
+
+    final budgetLabel = snapshot.hasBudget ? 'configured by user' : 'default';
+    buf
+      ..writeln('- Monthly Income: Rp ${snapshot.income.toStringAsFixed(0)}')
+      ..writeln('- Monthly Expense: Rp ${snapshot.expense.toStringAsFixed(0)}')
+      ..writeln(
+        '- Budget Limit ($budgetLabel): Rp ${snapshot.limit.toStringAsFixed(0)}',
+      )
+      ..writeln(
+        '- Remaining Budget: Rp ${snapshot.remainingBudget.toStringAsFixed(0)}',
+      );
+
+    if (snapshot.recentTransactions.isNotEmpty) {
+      buf.writeln('- Recent Transactions This Month:');
+      for (final tx in snapshot.recentTransactions) {
+        final sign = tx.isIncome ? '+' : (tx.isExpense ? '-' : '');
+        buf.writeln(
+          '  - ${tx.title}: ${sign}Rp ${tx.amountBase.toStringAsFixed(0)}',
+        );
+      }
+    }
+
+    return buf.toString();
   }
 
   String _ruleBasedResponse({
     required String text,
     required bool isEng,
-    required double totalBalance,
-    required double income,
-    required double expense,
-    required double limit,
-    required double remainingBudget,
+    required _LiveFinancialSnapshot snapshot,
   }) {
+    final totalBalance = snapshot.totalBalance;
+    final income = snapshot.income;
+    final expense = snapshot.expense;
+    final limit = snapshot.limit;
+    final remainingBudget = snapshot.remainingBudget;
     final lower = text.toLowerCase();
+
+    final walletLines = snapshot.wallets
+        .where((w) => w.balance != 0 || snapshot.wallets.length <= 5)
+        .map((w) => '• ${w.name}: **${RupiahFormatter.format(w.balance)}**')
+        .join('\n');
+
     if (isEng) {
-      if (lower.contains('balance') || lower.contains('money') || lower.contains('how much')) {
-        return 'Your total active balance is **${RupiahFormatter.format(totalBalance)}** across your physical cash and digital e-wallets.';
+      if (lower.contains('balance') || lower.contains('money') || lower.contains('how much') || lower.contains('wallet')) {
+        final base = 'Your total active balance is **${RupiahFormatter.format(totalBalance)}** across your wallets.';
+        return walletLines.isNotEmpty ? '$base\n\n$walletLines' : base;
       } else if (lower.contains('budget') || lower.contains('safe') || lower.contains('limit')) {
         if (expense > limit) {
           return '⚠️ **Budget Alert:** You have spent **${RupiahFormatter.format(expense)}**, which exceeds your monthly limit of **${RupiahFormatter.format(limit)}**. We advise reducing non-essential spending.';
@@ -340,9 +475,10 @@ Financial facts (absolute, do not contradict):
         return '📊 **Monthly Overview:**\n- Income: **+${RupiahFormatter.format(income)}**\n- Expenses: **-${RupiahFormatter.format(expense)}**\n- Total Balance: **${RupiahFormatter.format(totalBalance)}**\n- Remaining Budget: **${RupiahFormatter.format(remainingBudget)}**';
       }
     } else {
-      if (lower.contains('saldo') || lower.contains('uang') || lower.contains('berapa')) {
-        return 'Total saldomu saat ini adalah **${RupiahFormatter.format(totalBalance)}** yang tersimpan di dompet fisik dan e-wallet digitalmu.';
-      } else if (lower.contains('anggaran') || lower.contains('budget') || lower.contains('aman') || lower.contains('status')) {
+      if (lower.contains('saldo') || lower.contains('uang') || lower.contains('dompet') || lower.contains('berapa')) {
+        final base = 'Total saldomu saat ini adalah **${RupiahFormatter.format(totalBalance)}** yang tersimpan di dompet fisik dan e-wallet digitalmu.';
+        return walletLines.isNotEmpty ? '$base\n\n$walletLines' : base;
+      } else if (lower.contains('anggaran') || lower.contains('budget') || lower.contains('aman') || lower.contains('status') || lower.contains('limit')) {
         if (expense > limit) {
           return '⚠️ **Peringatan Anggaran:** Pengeluaranmu (**${RupiahFormatter.format(expense)}**) telah melebihi batas bulanan (**${RupiahFormatter.format(limit)}**). Tahan pengeluaran hiburan dan belanja non-primer.';
         } else {
@@ -397,9 +533,11 @@ Financial facts (absolute, do not contradict):
     final colors = context.sakuinColors;
     final isByokActive =
         aiConfig.engineMode == AiEngineMode.byok && aiConfig.hasApiKey;
+    final isEngLocale =
+        (Localizations.maybeLocaleOf(context)?.languageCode ?? 'id') == 'en';
     final statusBadgeText = isByokActive
         ? 'BYOK · ${aiConfig.selectedModelId}'
-        : 'Lokal · ${aiConfig.selectedLocalModelId}';
+        : '${isEngLocale ? 'Local' : 'Lokal'} · ${aiConfig.selectedLocalModelId}';
     final wallets = ref.watch(allWalletsProvider).asData?.value ?? const <WalletModel>[];
     final categories = ref.watch(allCategoriesProvider).asData?.value ?? const <CategoryModel>[];
 
@@ -535,7 +673,8 @@ Financial facts (absolute, do not contradict):
                 items: _pendingBatch,
                 wallets: wallets,
                 categories: categories,
-                localeCode: context.locale.languageCode,
+                localeCode:
+                    Localizations.maybeLocaleOf(context)?.languageCode ?? 'id',
                 isSaving: _isSavingBatch,
                 onSaveAll: _savePendingBatch,
                 onCancel: _cancelPendingBatch,
@@ -798,4 +937,28 @@ class _ModelStatusBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+class _LiveFinancialSnapshot {
+  final List<WalletModel> wallets;
+  final double totalBalance;
+  final BudgetModel? activeGlobalBudget;
+  final bool hasBudget;
+  final double limit;
+  final double income;
+  final double expense;
+  final double remainingBudget;
+  final List<TransactionModel> recentTransactions;
+
+  const _LiveFinancialSnapshot({
+    required this.wallets,
+    required this.totalBalance,
+    required this.activeGlobalBudget,
+    required this.hasBudget,
+    required this.limit,
+    required this.income,
+    required this.expense,
+    required this.remainingBudget,
+    required this.recentTransactions,
+  });
 }

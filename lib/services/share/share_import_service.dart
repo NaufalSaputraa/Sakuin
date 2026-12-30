@@ -27,7 +27,7 @@ class ShareImportService {
     try {
       final media = await ReceiveSharingIntent.instance.getInitialMedia();
       return Success(_extractText(media));
-    } on Exception catch (e) {
+    } catch (e) {
       debugPrint('[ShareImportService] getInitialMedia failed: $e');
       return const Failure(ParseError('Failed to read shared intent'));
     }
@@ -38,6 +38,9 @@ class ShareImportService {
   Stream<String> watchSharedText() {
     return ReceiveSharingIntent.instance
         .getMediaStream()
+        .handleError(
+          (Object e) => debugPrint('[ShareImportService] stream error: $e'),
+        )
         .map(_extractText)
         .where((text) => text.isNotEmpty);
   }
@@ -46,7 +49,7 @@ class ShareImportService {
   void reset() {
     try {
       ReceiveSharingIntent.instance.reset();
-    } on Exception catch (e) {
+    } catch (e) {
       debugPrint('[ShareImportService] reset failed: $e');
     }
   }

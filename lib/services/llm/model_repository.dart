@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -24,12 +25,17 @@ enum ModelState {
 /// consumes [ModelDownloadConfig], so swapping Gemma 4 E2B -> another model
 /// requires no changes here.
 class ModelRepository {
-  ModelRepository({Dio? dio}) : _dio = dio ?? Dio() {
+  ModelRepository({
+    Dio? dio,
+    Future<Directory> Function()? directoryProvider,
+  })  : _dio = dio ?? Dio(),
+        _directoryProvider = directoryProvider ?? getApplicationSupportDirectory {
     _emit(_currentState = ModelState.notDownloaded);
     refreshModelState();
   }
 
   final Dio _dio;
+  final Future<Directory> Function() _directoryProvider;
   final StreamController<ModelState> _stateController =
       StreamController<ModelState>.broadcast();
 
@@ -48,8 +54,7 @@ class ModelRepository {
 
   /// Absolute path to the model file on device.
   Future<String> getModelPath() async {
-    final base =
-        await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+    final base = await _directoryProvider();
     final modelsDir = Directory(p.join(base.path, 'models'));
     if (!await modelsDir.exists()) {
       await modelsDir.create(recursive: true);
@@ -86,8 +91,8 @@ class ModelRepository {
       if (!await file.exists()) {
         return Failure(AppError.notFound('Model file not found'));
       }
-      final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) {
+      final length = await file.length();
+      if (length == 0) {
         return Failure(AppError.validation('Model file is empty'));
       }
       const expected = ModelDownloadConfig.modelSha256;
@@ -95,7 +100,7 @@ class ModelRepository {
         // No pinned hash yet — accept (dev mode).
         return const Success(true);
       }
-      final digest = sha256.convert(bytes);
+      final digest = await sha256.bind(file.openRead()).first;
       final actual = digest.toString().toLowerCase();
       if (actual == expected.toLowerCase()) {
         return const Success(true);
@@ -141,7 +146,7 @@ class ModelRepository {
     _emit(ModelState.downloading);
     _cancelToken = CancelToken();
 
-    IOSink? fileSink;
+    RandomAccessFile? raf;
     try {
       final path = await getModelPath();
       final partPath = '$path.download';
@@ -168,7 +173,7 @@ class ModelRepository {
 
       // If server does not accept Range, start afresh; otherwise append
       final mode = (isPartial && existingBytes > 0) ? FileMode.append : FileMode.write;
-      fileSink = partFile.openWrite(mode: mode);
+      raf = await partFile.open(mode: mode);
 
       int currentDownloaded = (isPartial && existingBytes > 0) ? existingBytes : 0;
       int totalBytes = 0;
@@ -182,22 +187,22 @@ class ModelRepository {
 
       final stream = response.data?.stream;
       if (stream == null) {
-        await fileSink.close();
-        fileSink = null;
+        await raf.close();
+        raf = null;
         _lastError = 'Empty response body';
         _emit(ModelState.error);
         return Failure(AppError.parse('Download failed: Empty response'));
       }
 
       await for (final chunk in stream) {
-        fileSink.add(chunk);
+        await raf.writeFrom(chunk);
         currentDownloaded += chunk.length;
         onProgress(currentDownloaded, totalBytes > 0 ? totalBytes : currentDownloaded);
       }
 
-      await fileSink.flush();
-      await fileSink.close();
-      fileSink = null;
+      await raf.flush();
+      await raf.close();
+      raf = null;
 
       // Rename completed temp file to final destination
       final finalFile = File(path);
@@ -208,30 +213,22 @@ class ModelRepository {
 
       return await finalizeDownloadedModel();
     } on DioException catch (e) {
-      if (fileSink != null) {
-        try {
-          await fileSink.close();
-        } catch (_) {}
-      }
       if (e.type == DioExceptionType.cancel) {
         _emit(ModelState.notDownloaded);
         return Failure(AppError.validation('Download paused'));
       }
-      if (_isInsufficientSpace(e)) {
+      if (isInsufficientSpaceError(e)) {
         _lastError = 'llm.insufficientSpace';
         _emit(ModelState.error);
         return Failure(AppError.validation('llm.insufficientSpace'));
       }
-      _lastError = e.message ?? 'Download interrupted';
+      final status = e.response?.statusCode;
+      final detail = e.message ?? e.type.name;
+      _lastError = status != null ? 'HTTP $status: $detail' : detail;
       _emit(ModelState.error);
-      return Failure(AppError.parse('Download interrupted: ${e.message}'));
+      return Failure(AppError.parse('Download interrupted: $_lastError'));
     } on FileSystemException catch (e) {
-      if (fileSink != null) {
-        try {
-          await fileSink.close();
-        } catch (_) {}
-      }
-      if (_isInsufficientSpace(e)) {
+      if (isInsufficientSpaceError(e)) {
         _lastError = 'llm.insufficientSpace';
         _emit(ModelState.error);
         return Failure(AppError.validation('llm.insufficientSpace'));
@@ -240,15 +237,20 @@ class ModelRepository {
       _emit(ModelState.error);
       return Failure(AppError.parse('Download failed: ${e.message}'));
     } catch (e) {
-      if (fileSink != null) {
-        try {
-          await fileSink.close();
-        } catch (_) {}
+      if (isInsufficientSpaceError(e)) {
+        _lastError = 'llm.insufficientSpace';
+        _emit(ModelState.error);
+        return Failure(AppError.validation('llm.insufficientSpace'));
       }
       _lastError = e.toString();
       _emit(ModelState.error);
       return Failure(AppError.parse('Download failed: $e'));
     } finally {
+      if (raf != null) {
+        try {
+          await raf.close();
+        } catch (_) {}
+      }
       _cancelToken = null;
     }
   }
@@ -258,12 +260,29 @@ class ModelRepository {
     _cancelToken = null;
   }
 
-  bool _isInsufficientSpace(Object e) {
-    final msg = e.toString().toLowerCase();
-    return msg.contains('no space') ||
-        msg.contains('enospc') ||
-        msg.contains('insufficient') ||
-        msg.contains('storage');
+  /// Checks strictly for real disk-full errors instead of matching generic
+  /// words like "storage" (which appear in Android paths like `/storage/emulated/0`
+  /// and CDN URLs).
+  @visibleForTesting
+  static bool isInsufficientSpaceError(Object e) {
+    if (e is FileSystemException) {
+      final code = e.osError?.errorCode;
+      // 28 = ENOSPC (POSIX), 112 = ERROR_DISK_FULL (Windows)
+      if (code == 28 || code == 112) return true;
+      final osMsg = (e.osError?.message ?? '').toLowerCase();
+      final msg = e.message.toLowerCase();
+      return _containsDiskFullPhrase(osMsg) || _containsDiskFullPhrase(msg);
+    }
+    return _containsDiskFullPhrase(e.toString().toLowerCase());
+  }
+
+  static bool _containsDiskFullPhrase(String text) {
+    return text.contains('no space left') ||
+        text.contains('enospc') ||
+        text.contains('disk full') ||
+        text.contains('insufficient space') ||
+        text.contains('insufficient storage') ||
+        text.contains('not enough space');
   }
 
   void dispose() {

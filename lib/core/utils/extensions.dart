@@ -3,11 +3,11 @@ import 'package:intl/intl.dart';
 
 extension DateTimeExtensions on DateTime {
   String toFormattedDate({String pattern = 'd MMM yyyy'}) {
-    return DateFormat(pattern).format(this);
+    return DateFormat(pattern).format(toLocal());
   }
 
   String toFormattedTime({String pattern = 'HH:mm'}) {
-    return DateFormat(pattern).format(this);
+    return DateFormat(pattern).format(toLocal());
   }
 
   bool isSameDay(DateTime other) {

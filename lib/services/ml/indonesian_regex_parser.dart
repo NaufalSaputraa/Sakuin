@@ -117,8 +117,14 @@ class IndonesianRegexParser {
     var title = clean;
     // Remove amount string
     title = title.replaceAll(RegExp(r'(?:rp\.?\s*)?[0-9.,]+\s*(k|rb|ribu|jt|juta|m|miliar|b)?', caseSensitive: false), '');
-    // Remove common prepositions and wallet names
-    title = title.replaceAll(RegExp(r'\b(beli|bayar|isi|buat|untuk|pake|pakai|via|dari|ke|gopay|ovo|dana|shopeepay|cash|bca|qris)\b', caseSensitive: false), '');
+    // Remove common command verbs, prepositions and wallet names
+    title = title.replaceAll(
+      RegExp(
+        r'\b(catat|catatkan|masukkan|tambahkan|simpan|record|add|log|spend|paid|beli|bayar|isi|buat|untuk|pake|pakai|via|dari|ke|gopay|ovo|dana|shopeepay|cash|bca|qris)\b',
+        caseSensitive: false,
+      ),
+      '',
+    );
     title = title.replaceAll(RegExp(r'\s+'), ' ').trim();
 
     if (title.isEmpty) {

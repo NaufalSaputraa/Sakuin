@@ -719,7 +719,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           // Quick Presets
           Center(
             child: Wrap(
-              spacing: 10,
+              spacing: 8,
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
@@ -893,9 +893,12 @@ class _BudgetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChoiceChip(
+      visualDensity: VisualDensity.compact,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 6),
       label: Text(
         RupiahFormatter.format(amount),
         style: TextStyle(
+          fontSize: 12.5,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         ),
       ),

@@ -109,64 +109,57 @@ class BudgetProgressWidget extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isHidden)
-                    Text(
-                      '••••••••',
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                if (isHidden)
+                  Text(
+                    '••••••••',
+                    style: SakuinTypography.numericStyle(
+                      fontSize: 16,
+                      color: colors.textPrimary,
+                    ),
+                  )
+                else ...[
+                  if (disableAnimations)
+                    SakuinMoneyText(
+                      amount: spent,
+                      fontSize: 16,
+                      respectPrivacy: false,
+                    )
+                  else
+                    NumberFlow(
+                      value: spent,
+                      format: const NumberFlowFormat.currency(
+                        currencyCode: 'IDR',
+                        symbol: 'Rp ',
+                      ),
+                      locale: 'id_ID',
                       style: SakuinTypography.numericStyle(
                         fontSize: 16,
                         color: colors.textPrimary,
                       ),
-                    )
-                  else ...[
-                    if (disableAnimations)
-                      SakuinMoneyText(
-                        amount: spent,
-                        fontSize: 16,
-                        respectPrivacy: false,
-                      )
-                    else
-                      NumberFlow(
-                        value: spent,
-                        format: const NumberFlowFormat.currency(
-                          currencyCode: 'IDR',
-                          symbol: 'Rp ',
-                        ),
-                        locale: 'id_ID',
-                        style: SakuinTypography.numericStyle(
-                          fontSize: 16,
-                          color: colors.textPrimary,
-                        ),
-                        spinTiming: const TimingConfig(
-                          duration: Duration(milliseconds: 400),
-                          curve: NumberFlowCurve(),
-                        ),
-                      ),
-                    Text(
-                      ' / ${RupiahFormatter.format(limit)}',
-                      style: SakuinTypography.numericStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        color: colors.textSecondary,
+                      spinTiming: const TimingConfig(
+                        duration: Duration(milliseconds: 400),
+                        curve: NumberFlowCurve(),
                       ),
                     ),
-                  ],
+                  Text(
+                    ' / ${RupiahFormatter.format(limit)}',
+                    style: SakuinTypography.numericStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: colors.textSecondary,
+                    ),
+                  ),
                 ],
-              ),
-              Text(
-                '$daysRemaining ${'home.days_remaining'.tr()}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.textMuted,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           _BudgetPaceBar(
@@ -177,16 +170,42 @@ class BudgetProgressWidget extends ConsumerWidget {
             markerColor: colors.textPrimary,
           ),
           const SizedBox(height: 10),
-          Text(
-            isOverBudget
-                ? 'home.budget_exceeded'.tr()
-                : 'home.budget_remaining'.tr(namedArgs: {
-                    'amount': formatPrivateRupiah(remaining, isHidden: isHidden),
-                  }),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: isOverBudget ? colors.expense : colors.textSecondary,
-              fontWeight: FontWeight.w500,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isOverBudget
+                      ? 'home.budget_exceeded'.tr()
+                      : 'home.budget_remaining'.tr(namedArgs: {
+                          'amount': formatPrivateRupiah(remaining, isHidden: isHidden),
+                        }),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: isOverBudget ? colors.expense : colors.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  () {
+                    final raw = 'home.days_remaining'.tr();
+                    final unit = daysRemaining == 1
+                        ? raw.replaceFirst(RegExp(r'\bdays\b'), 'day')
+                        : raw;
+                    return '$daysRemaining $unit';
+                  }(),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.textMuted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
           ),
         ],
       ),

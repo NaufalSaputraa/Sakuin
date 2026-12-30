@@ -95,13 +95,21 @@ class WalletMonogramBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(color: colors.borderHairline, width: 1),
       ),
-      child: Text(
-        monogram,
-        style: SakuinTypography.numericStyle(
-          fontSize: (size * 0.34).clamp(11.0, 15.0),
-          fontWeight: FontWeight.w600,
-          color: fg,
-          display: true,
+      child: Padding(
+        padding: EdgeInsets.all(size * 0.12),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            monogram,
+            maxLines: 1,
+            softWrap: false,
+            style: SakuinTypography.numericStyle(
+              fontSize: (size * 0.42).clamp(8.0, 15.0),
+              fontWeight: FontWeight.w600,
+              color: fg,
+              display: true,
+            ),
+          ),
         ),
       ),
     );
