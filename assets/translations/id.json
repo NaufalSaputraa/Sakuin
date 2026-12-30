@@ -579,6 +579,7 @@
     "dismissed_snack": "Mutasi diabaikan",
     "enable_listener_banner": "Aktifkan izin notifikasi agar mutasi bank & e-wallet otomatis masuk ke sini.",
     "enable_btn": "Aktifkan",
+    "share_import_hint": "Tips: Bagikan pesan atau struk transaksi dari aplikasi bank/e-wallet langsung ke Sakuin lewat menu Bagikan (Share).",
     "clear_all": "Abaikan Semua",
     "clear_all_confirm": "Abaikan semua mutasi tertunda?"
   },

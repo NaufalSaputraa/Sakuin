@@ -27,6 +27,10 @@ class IncomingMutationNotification {
 }
 
 class MutationNotificationListenerService {
+  /// Disabled in sideloaded APKs to avoid Google Play Protect Enhanced Fraud Protection block
+  /// triggered by `BIND_NOTIFICATION_LISTENER_SERVICE`.
+  static const bool isSupported = false;
+
   static const MethodChannel _methodChannel =
       MethodChannel('com.sakuin.app/notification_listener');
   static const EventChannel _eventChannel =
@@ -34,7 +38,7 @@ class MutationNotificationListenerService {
 
   /// Checks if Notification Listener permission is granted in Android system settings
   Future<bool> isPermissionGranted() async {
-    if (kIsWeb || !Platform.isAndroid) return false;
+    if (!isSupported || kIsWeb || !Platform.isAndroid) return false;
     try {
       final result = await _methodChannel.invokeMethod<bool>('isPermissionGranted');
       return result ?? false;
@@ -46,7 +50,7 @@ class MutationNotificationListenerService {
 
   /// Opens Android System Settings page to allow user to grant Notification Listener access
   Future<void> openPermissionSettings() async {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (!isSupported || kIsWeb || !Platform.isAndroid) return;
     try {
       await _methodChannel.invokeMethod('openPermissionSettings');
     } catch (e) {
@@ -58,7 +62,7 @@ class MutationNotificationListenerService {
   Stream<IncomingMutationNotification> watchIncomingNotifications({
     required TextParserService parserService,
   }) {
-    if (kIsWeb || !Platform.isAndroid) return const Stream.empty();
+    if (!isSupported || kIsWeb || !Platform.isAndroid) return const Stream.empty();
 
     return _eventChannel.receiveBroadcastStream().asyncMap((event) async {
       final map = Map<String, dynamic>.from(event as Map);

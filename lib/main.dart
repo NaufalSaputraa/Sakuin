@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -75,42 +76,65 @@ class _SakuinAppState extends ConsumerState<SakuinApp>
 
   @override
   Widget build(BuildContext context) {
-    final lightScheme = ref.watch(resolvedColorSchemeProvider(Brightness.light));
-    final darkScheme = ref.watch(resolvedColorSchemeProvider(Brightness.dark));
+    final accentState = ref.watch(accentColorProvider);
+    final dynamicState = ref.watch(dynamicWallpaperProvider);
     final themeModeState = ref.watch(themeModeProvider);
     final lockState = ref.watch(appLockProvider);
 
-    return MaterialApp.router(
-      title: 'Sakuin',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(scheme: lightScheme),
-      darkTheme: AppTheme.dark(scheme: darkScheme),
-      themeMode: themeModeState.mode,
-      localizationsDelegates: context.localizationDelegates,
-      supportedLocales: context.supportedLocales,
-      locale: context.locale,
-      routerConfig: appRouter,
-      builder: (context, child) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final overlayStyle = (isDark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark)
-            .copyWith(statusBarColor: Colors.transparent);
+    return DynamicColorBuilder(
+      builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
+        final lightScheme = resolveMaterial3ColorScheme(
+          brightness: Brightness.light,
+          accentState: accentState,
+          dynamicState: dynamicState,
+          platformDynamicScheme: lightDynamic,
+        );
+        final darkScheme = resolveMaterial3ColorScheme(
+          brightness: Brightness.dark,
+          accentState: accentState,
+          dynamicState: dynamicState,
+          platformDynamicScheme: darkDynamic,
+        );
 
-        final content = (lockState.isEnabled && lockState.isLocked)
-            ? Stack(
-                children: [
-                  ?child,
-                  const Positioned.fill(
-                    child: PinLockScreen(mode: PinLockMode.unlock),
-                  ),
-                ],
-              )
-            : (child ?? const SizedBox.shrink());
+        return MaterialApp.router(
+          title: 'Sakuin',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(
+            scheme: lightScheme,
+            useDynamicSurfaces: dynamicState.enabled,
+          ),
+          darkTheme: AppTheme.dark(
+            scheme: darkScheme,
+            useDynamicSurfaces: dynamicState.enabled,
+          ),
+          themeMode: themeModeState.mode,
+          localizationsDelegates: context.localizationDelegates,
+          supportedLocales: context.supportedLocales,
+          locale: context.locale,
+          routerConfig: appRouter,
+          builder: (context, child) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final overlayStyle = (isDark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark)
+                .copyWith(statusBarColor: Colors.transparent);
 
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overlayStyle,
-          child: content,
+            final content = (lockState.isEnabled && lockState.isLocked)
+                ? Stack(
+                    children: [
+                      ?child,
+                      const Positioned.fill(
+                        child: PinLockScreen(mode: PinLockMode.unlock),
+                      ),
+                    ],
+                  )
+                : (child ?? const SizedBox.shrink());
+
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlayStyle,
+              child: content,
+            );
+          },
         );
       },
     );

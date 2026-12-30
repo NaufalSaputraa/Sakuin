@@ -140,36 +140,29 @@ final dynamicWallpaperProvider =
 
 // ── Resolved ColorScheme ─────────────────────────────────────────────
 
-/// Builds a complete [ColorScheme] that merges:
-/// 1. Optional Material You dynamic seed (wallpaper color).
-/// 2. Rose Pine accent override from the picker.
-///
-/// Consumers should watch this provider instead of hard-coding
-/// `SakuinColors.lightScheme` / `darkScheme`.
-final resolvedColorSchemeProvider =
-    Provider.family<ColorScheme, Brightness>((ref, brightness) {
-  final accentState = ref.watch(accentColorProvider);
-  final dynamicState = ref.watch(dynamicWallpaperProvider);
+/// Pure resolver for Sakuin's Material 3 [ColorScheme], merging:
+/// 1. Base V2-B palette (Indigo Ink & Vermilion Seal).
+/// 2. Optional Material You dynamic color (real platform wallpaper scheme on
+///    Android 12+ when [platformDynamicScheme] is provided, or seeded fallback).
+/// 3. Optional Rose Pine accent override from the picker.
+ColorScheme resolveMaterial3ColorScheme({
+  required Brightness brightness,
+  required AccentColorState accentState,
+  required DynamicWallpaperState dynamicState,
+  ColorScheme? platformDynamicScheme,
+}) {
+  ColorScheme base = brightness == Brightness.light
+      ? SakuinColors.lightScheme
+      : SakuinColors.darkScheme;
 
-  // Start from the static Sakuin base palette.
-  ColorScheme base;
-  if (brightness == Brightness.light) {
-    base = SakuinColors.lightScheme;
-  } else {
-    base = SakuinColors.darkScheme;
-  }
-
-  // If dynamic wallpaper is enabled and the platform supports it,
-  // derive the seed from the wallpaper.  Falls back to `base` if
-  // the platform callback is null (desktop / unsupported).
   if (dynamicState.enabled) {
-    base = ColorScheme.fromSeed(
-      seedColor: base.primary,
-      brightness: brightness,
-    );
+    base = platformDynamicScheme ??
+        ColorScheme.fromSeed(
+          seedColor: base.primary,
+          brightness: brightness,
+        );
   }
 
-  // Apply Rose Pine accent override if not 'default'.
   if (accentState.accentName != 'default') {
     final accent = _resolveAccent(accentState.accentName);
     if (accent != null) {
@@ -185,6 +178,24 @@ final resolvedColorSchemeProvider =
   }
 
   return base;
+}
+
+/// Builds a complete [ColorScheme] that merges:
+/// 1. Optional Material You dynamic seed (wallpaper color).
+/// 2. Rose Pine accent override from the picker.
+///
+/// Consumers should watch this provider instead of hard-coding
+/// `SakuinColors.lightScheme` / `darkScheme`.
+final resolvedColorSchemeProvider =
+    Provider.family<ColorScheme, Brightness>((ref, brightness) {
+  final accentState = ref.watch(accentColorProvider);
+  final dynamicState = ref.watch(dynamicWallpaperProvider);
+
+  return resolveMaterial3ColorScheme(
+    brightness: brightness,
+    accentState: accentState,
+    dynamicState: dynamicState,
+  );
 });
 
 /// Maps a name to one of the 12 Rose Pine accent descriptors.

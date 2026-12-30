@@ -9,7 +9,6 @@ import '../../../core/widgets/sakuin_money_text.dart';
 import '../../../core/widgets/sakuin_state_views.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../core/widgets/wallet_monogram_badge.dart';
-import '../../../services/notifications/mutation_notification_listener_service.dart';
 import '../../transactions/domain/transaction_model.dart';
 import '../../transactions/presentation/quick_entry_sheet.dart';
 import '../domain/pending_mutation_model.dart';
@@ -49,7 +48,6 @@ class MutationInboxScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = context.sakuinColors;
     final pendingAsync = ref.watch(watchPendingMutationsProvider);
-    final detectorState = ref.watch(mutationDetectorProvider);
     final items = pendingAsync.asData?.value ?? [];
 
     return Scaffold(
@@ -67,50 +65,32 @@ class MutationInboxScreen extends ConsumerWidget {
       body: SafeArea(
         child: Column(
           children: [
-            if (!detectorState.isPermissionGranted)
-              Container(
-                margin: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: colors.accentContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.notifications_active_outlined,
-                      color: colors.accentOnContainer,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'mutations.enable_listener_banner'.tr(),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.accentOnContainer,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () async {
-                        await ref
-                            .read(mutationNotificationServiceProvider)
-                            .openPermissionSettings();
-                        await ref
-                            .read(mutationDetectorProvider.notifier)
-                            .checkPermission();
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.accentPrimary,
-                        foregroundColor: colors.accentOnPrimary,
-                        minimumSize: const Size(72, 36),
-                      ),
-                      child: Text('mutations.enable_btn'.tr()),
-                    ),
-                  ],
-                ),
+            Container(
+              margin: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.accentContainer,
+                borderRadius: BorderRadius.circular(16),
               ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.share_outlined,
+                    color: colors.accentOnContainer,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'mutations.share_import_hint'.tr(),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.accentOnContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Expanded(
               child: pendingAsync.when(
                 loading: () => const Padding(

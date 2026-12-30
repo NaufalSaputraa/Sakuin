@@ -7,6 +7,7 @@ import 'package:sakuin_app/core/providers/privacy_provider.dart';
 import 'package:sakuin_app/core/theme/app_theme.dart';
 import 'package:sakuin_app/core/theme/color_schemes.dart';
 import 'package:sakuin_app/core/theme/sakuin_theme_colors.dart';
+import 'package:sakuin_app/core/theme/theme_provider.dart';
 import 'package:sakuin_app/core/widgets/sakuin_glass_container.dart';
 import 'package:sakuin_app/core/widgets/sakuin_index_notch.dart';
 import 'package:sakuin_app/core/widgets/sakuin_money_text.dart';
@@ -272,6 +273,78 @@ void main() {
       await tester.tap(find.text('Press Me'));
       await tester.pumpAndSettle();
       expect(tapped, isTrue);
+    });
+  });
+
+  group('Material 3 & Dynamic Color', () {
+    test('enables Material 3 and defines core component themes', () {
+      final light = AppTheme.light();
+      final dark = AppTheme.dark();
+
+      expect(light.useMaterial3, isTrue);
+      expect(dark.useMaterial3, isTrue);
+      expect(light.filledButtonTheme.style, isNotNull);
+      expect(light.outlinedButtonTheme.style, isNotNull);
+      expect(light.textButtonTheme.style, isNotNull);
+      expect(light.inputDecorationTheme.filled, isTrue);
+      expect(light.dialogTheme.shape, isNotNull);
+      expect(light.snackBarTheme.behavior, SnackBarBehavior.floating);
+      expect(light.navigationBarTheme.indicatorColor, isNotNull);
+      expect(light.segmentedButtonTheme.style, isNotNull);
+      expect(light.dividerTheme.thickness, 1);
+      expect(light.listTileTheme.shape, isNotNull);
+    });
+
+    test('resolveMaterial3ColorScheme uses platform dynamic scheme when enabled', () {
+      final platformScheme = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF006A6A),
+        brightness: Brightness.light,
+      );
+
+      final resolved = resolveMaterial3ColorScheme(
+        brightness: Brightness.light,
+        accentState: const AccentColorState(accentName: 'default'),
+        dynamicState: const DynamicWallpaperState(enabled: true),
+        platformDynamicScheme: platformScheme,
+      );
+
+      expect(resolved, equals(platformScheme));
+    });
+
+    test('resolveMaterial3ColorScheme falls back to seeded scheme when platform scheme is null', () {
+      final resolved = resolveMaterial3ColorScheme(
+        brightness: Brightness.dark,
+        accentState: const AccentColorState(accentName: 'default'),
+        dynamicState: const DynamicWallpaperState(enabled: true),
+      );
+      final expectedSeed = ColorScheme.fromSeed(
+        seedColor: SakuinColors.darkScheme.primary,
+        brightness: Brightness.dark,
+      );
+
+      expect(resolved.primary, expectedSeed.primary);
+      expect(resolved.surface, expectedSeed.surface);
+    });
+
+    test('AppTheme maps tonal surfaces to SakuinThemeColors when useDynamicSurfaces is true', () {
+      final dynamicScheme = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF2E7D32),
+        brightness: Brightness.light,
+      );
+      final theme = AppTheme.light(
+        scheme: dynamicScheme,
+        useDynamicSurfaces: true,
+      );
+      final ext = theme.extension<SakuinThemeColors>()!;
+
+      expect(ext.bgCanvas, dynamicScheme.surface);
+      expect(ext.bgSurface, dynamicScheme.surfaceContainerLow);
+      expect(ext.bgElevated, dynamicScheme.surfaceContainer);
+      expect(ext.bgSubtle, dynamicScheme.surfaceContainerHigh);
+      expect(ext.textPrimary, dynamicScheme.onSurface);
+      expect(ext.textSecondary, dynamicScheme.onSurfaceVariant);
+      expect(ext.accentPrimary, dynamicScheme.primary);
+      expect(ext.accentContainer, dynamicScheme.primaryContainer);
     });
   });
 }

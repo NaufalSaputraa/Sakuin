@@ -579,6 +579,7 @@
     "dismissed_snack": "Mutation dismissed",
     "enable_listener_banner": "Enable notification access to auto-capture bank & e-wallet mutations.",
     "enable_btn": "Enable",
+    "share_import_hint": "Tip: Share a transaction receipt or banking message directly to Sakuin using Android's Share menu.",
     "clear_all": "Dismiss All",
     "clear_all_confirm": "Dismiss all pending mutations?"
   },

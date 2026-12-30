@@ -5,18 +5,20 @@ import 'sakuin_theme_colors.dart';
 import 'typography.dart';
 
 class AppTheme {
-  /// Build a [ThemeData] from an explicit [ColorScheme].
-  static ThemeData light({ColorScheme? scheme}) {
+  /// Build a light [ThemeData] from an explicit [ColorScheme].
+  static ThemeData light({
+    ColorScheme? scheme,
+    bool useDynamicSurfaces = false,
+  }) {
     final s = scheme ?? SakuinColors.lightScheme;
     final typography = SakuinTypography.textTheme(
-      SakuinColors.lightOnBackground,
-      SakuinColors.lightMuted,
+      useDynamicSurfaces ? s.onSurface : SakuinColors.lightOnBackground,
+      useDynamicSurfaces ? s.onSurfaceVariant : SakuinColors.lightMuted,
     );
-    final ext = SakuinThemeColors.light.copyWith(
-      accentPrimary: s.primary,
-      accentOnPrimary: s.onPrimary,
-      accentContainer: s.primaryContainer,
-      accentOnContainer: s.onPrimaryContainer,
+    final ext = _resolveExtension(
+      base: SakuinThemeColors.light,
+      scheme: s,
+      useDynamicSurfaces: useDynamicSurfaces,
     );
 
     return _build(
@@ -28,17 +30,20 @@ class AppTheme {
     );
   }
 
-  static ThemeData dark({ColorScheme? scheme}) {
+  /// Build a dark [ThemeData] from an explicit [ColorScheme].
+  static ThemeData dark({
+    ColorScheme? scheme,
+    bool useDynamicSurfaces = false,
+  }) {
     final s = scheme ?? SakuinColors.darkScheme;
     final typography = SakuinTypography.textTheme(
-      SakuinColors.darkOnBackground,
-      SakuinColors.darkMuted,
+      useDynamicSurfaces ? s.onSurface : SakuinColors.darkOnBackground,
+      useDynamicSurfaces ? s.onSurfaceVariant : SakuinColors.darkMuted,
     );
-    final ext = SakuinThemeColors.dark.copyWith(
-      accentPrimary: s.primary,
-      accentOnPrimary: s.onPrimary,
-      accentContainer: s.primaryContainer,
-      accentOnContainer: s.onPrimaryContainer,
+    final ext = _resolveExtension(
+      base: SakuinThemeColors.dark,
+      scheme: s,
+      useDynamicSurfaces: useDynamicSurfaces,
     );
 
     return _build(
@@ -47,6 +52,36 @@ class AppTheme {
       typography: typography,
       scaffoldBg: ext.bgCanvas,
       brightness: Brightness.dark,
+    );
+  }
+
+  static SakuinThemeColors _resolveExtension({
+    required SakuinThemeColors base,
+    required ColorScheme scheme,
+    required bool useDynamicSurfaces,
+  }) {
+    if (!useDynamicSurfaces) {
+      return base.copyWith(
+        accentPrimary: scheme.primary,
+        accentOnPrimary: scheme.onPrimary,
+        accentContainer: scheme.primaryContainer,
+        accentOnContainer: scheme.onPrimaryContainer,
+      );
+    }
+
+    return base.copyWith(
+      bgCanvas: scheme.surface,
+      bgSurface: scheme.surfaceContainerLow,
+      bgElevated: scheme.surfaceContainer,
+      bgSubtle: scheme.surfaceContainerHigh,
+      textPrimary: scheme.onSurface,
+      textSecondary: scheme.onSurfaceVariant,
+      borderHairline: scheme.outlineVariant,
+      borderStrong: scheme.outline,
+      accentPrimary: scheme.primary,
+      accentOnPrimary: scheme.onPrimary,
+      accentContainer: scheme.primaryContainer,
+      accentOnContainer: scheme.onPrimaryContainer,
     );
   }
 
@@ -109,6 +144,99 @@ class AppTheme {
         foregroundColor: scheme.onPrimary,
         elevation: 3,
         shape: const StadiumBorder(),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          minimumSize: const Size(0, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: scheme.primary,
+          minimumSize: const Size(0, 48),
+          side: BorderSide(color: sakuinColors.borderStrong),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: scheme.primary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: sakuinColors.bgSubtle,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: sakuinColors.borderHairline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: sakuinColors.borderHairline),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: sakuinColors.bgSurface,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: sakuinColors.bgSurface,
+        indicatorColor: sakuinColors.accentContainer,
+        elevation: 0,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return sakuinColors.accentContainer;
+            }
+            return null;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return sakuinColors.accentOnContainer;
+            }
+            return sakuinColors.textSecondary;
+          }),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: sakuinColors.borderHairline,
+        thickness: 1,
+        space: 1,
+      ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
       ),
     );
   }
