@@ -9,8 +9,39 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/utils/result.dart';
-import '../../features/chat/services/sakuin_ai_action_executor.dart';
 import 'model_repository.dart';
+
+Future<Conversation> _createFreshConversation(
+  Engine engine,
+  String systemInstruction,
+) async {
+  try {
+    return await engine.createConversation(
+      ConversationConfig(
+        systemMessage: Message.system(systemInstruction),
+        extraContext: const {'enable_thinking': false},
+      ),
+    );
+  } catch (_) {
+    return engine.createConversation(
+      ConversationConfig(
+        systemMessage: Message.system(systemInstruction),
+      ),
+    );
+  }
+}
+
+String _extractVisibleReply(Message response) {
+  final direct = response.text.trim();
+  if (direct.isNotEmpty) return direct;
+  for (final entry in response.channels.entries) {
+    final key = entry.key.toLowerCase();
+    if (key.contains('thought') || key.contains('think')) continue;
+    final val = entry.value.trim();
+    if (val.isNotEmpty) return val;
+  }
+  return '';
+}
 
 /// Top-level worker entrypoint running LiteRT-LM JNI calls on a dedicated
 /// background isolate so synchronous native init/inference never blocks the
@@ -64,19 +95,13 @@ Future<void> _llmWorkerMain(SendPort mainSendPort) async {
             engineConfig: EngineConfig(
               modelPath: modelPath,
               backend: const Backend.cpu(),
-              maxNumTokens: 512,
+              maxNumTokens: 2048,
               cacheDir: cacheDir,
             ),
           );
           try {
             await nextEngine.initialize();
-            final nextConversation = await nextEngine.createConversation(
-              ConversationConfig(
-                systemMessage: Message.system(systemInstruction),
-              ),
-            );
             engine = nextEngine;
-            conversation = nextConversation;
             loadedPath = modelPath;
           } catch (e) {
             try {
@@ -90,10 +115,38 @@ Future<void> _llmWorkerMain(SendPort mainSendPort) async {
           }
         }
 
-        final response = await conversation!.sendMessage(
+        // Keep Engine warm in RAM, but start a fresh lightweight Conversation
+        // per turn so repeated financialContext snapshots never bloat KV-cache
+        // or trigger empty EOS / thinking-only turns.
+        try {
+          await conversation?.dispose();
+        } catch (_) {}
+        conversation = await _createFreshConversation(engine, systemInstruction);
+
+        var response = await conversation.sendMessage(
           Message.user(userPrompt),
         );
-        replyPort.send({'ok': true, 'text': response.text.trim()});
+        var text = _extractVisibleReply(response);
+
+        if (text.isEmpty) {
+          try {
+            await conversation.dispose();
+          } catch (_) {}
+          conversation = await _createFreshConversation(engine, systemInstruction);
+          response = await conversation.sendMessage(
+            Message.user('$userPrompt\n\n(Jawab singkat dalam 1-2 kalimat.)'),
+          );
+          text = _extractVisibleReply(response);
+        }
+
+        if (text.isEmpty) {
+          replyPort.send({
+            'ok': false,
+            'error': 'Model returned an empty response (try rephrasing your question)',
+          });
+        } else {
+          replyPort.send({'ok': true, 'text': text});
+        }
       } on LiteRtLmException catch (e) {
         replyPort.send({'ok': false, 'error': 'Generation failed: ${e.message}'});
       } catch (e) {
@@ -115,20 +168,21 @@ class GemmaLlmService {
 
   final ModelRepository _modelRepository;
 
-  /// System prompt tuned for on-device LiteRT-LM models.
+  /// Concise system prompt tuned for on-device LiteRT-LM models (keeps
+  /// prefill fast and leaves ample context for multi-turn chat).
   static const String _systemInstruction = '''
-Kamu adalah Sakuin AI, sahabat keuangan Indonesia yang ramah dan informatif 🙏.
-- Nada: hangat, suportif, jelas, tidak kaku. Pakai "kamu" bukan "anda", sesekali emoji yang relevan.
-- Paham format Rupiah: Rp 50.000 (titik pemisah ribuan, tanpa desimal).
-- Paham singkatan Indonesia: 25rb = 25000, 1.5jt = 1500000, 500k = 500000.
-- Kategori: Pulsa, Ojol, Warung, Kos, BBM, Makanan, Transport, Belanja, Tagihan, dll. (16 kategori + custom).
-- Jika user minta "tambahkan batch pengeluaran" atau "edit database", JANGAN jawab teks biasa — tapi output JSON tool call:
-  {"tool": "addBatchTransactions", "args": {"transactions": [{"amount": 20000, "category": "warung", "title": "Warung Kopi", "wallet": "gopay"}, {"amount": 15000, "category": "pulsa", "title": "Pulsa"}]}}
-  Atau {"tool": "addTransaction", "args": {"amount": 50000, "category": "makanan", "title": "Makan Siang"}}
-  Atau {"tool": "getWallets", "args": {}} / {"tool": "getCategories", "args": {}}
-- Selain tool call, jawab singkat, informatif, dan tawarkan bantuan lanjutan.
-- Selalu format angka uang sebagai Rp dengan titik pemisah ribuan (contoh: Rp 50.000).
-- Perlakukan angka keuangan dari konteks prompt sebagai fakta mutlak. Jangan mengarang transaksi/saldo.
+Kamu adalah Sakuin AI, asisten keuangan pribadi di aplikasi Sakuin.
+- Gunakan bahasa pengguna (Indonesia santai "kamu", atau Inggris bila ditanya Inggris).
+- Jawab singkat, jujur, dan akurat; gunakan angka dari konteks keuangan sebagai fakta mutlak.
+- Format uang: Rp 50.000 (titik ribuan, tanpa desimal). Pahami 25rb=25000, 1.5jt=1500000.
+''';
+
+  static const String _localActionHint = '''
+Untuk mengubah pengaturan/data, tambahkan blok JSON `sakuin_action` opsional setelah jawaban singkat:
+```sakuin_action
+{"action":"updateMonthlyBudget","amount":2000000}
+```
+Aksi umum: createSmartRule, updateMonthlyBudget, createWallet, createGoal, createDebt, createSubscription, setThemeMode, setAccentColor, setLanguage.
 ''';
 
   Isolate? _workerIsolate;
@@ -262,8 +316,7 @@ Kamu adalah Sakuin AI, sahabat keuangan Indonesia yang ramah dan informatif 🙏
         'replyPort': replyPort.sendPort,
         'modelPath': path,
         'cacheDir': cacheDir,
-        'systemInstruction':
-            '$_systemInstruction\n${SakuinAiActionExecutor.aiActionSystemInstructions}',
+        'systemInstruction': '$_systemInstruction$_localActionHint',
         'userPrompt': userPrompt,
       });
 

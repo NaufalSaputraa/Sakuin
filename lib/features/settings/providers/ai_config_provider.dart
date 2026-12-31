@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../services/llm/byok_chat_service.dart';
+import '../../../services/llm/model_repository.dart';
 import '../domain/ai_provider_config.dart';
 
 class AiConfigNotifier extends Notifier<AiProviderConfig> {
@@ -10,14 +11,18 @@ class AiConfigNotifier extends Notifier<AiProviderConfig> {
   static const _kLocalModel = 'pref_ai_local_model';
   static const _kBaseUrl = 'pref_ai_custom_base_url';
 
+  bool _localModelOverridden = false;
+
   @override
   AiProviderConfig build() {
+    _localModelOverridden = false;
     _loadFromStorage();
     return const AiProviderConfig();
   }
 
   Future<void> _loadFromStorage() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!ref.mounted) return;
     final modeStr = prefs.getString(_kEngineMode);
     final providerStr = prefs.getString(_kProvider);
     final savedModel = prefs.getString(_kModel);
@@ -34,6 +39,14 @@ class AiConfigNotifier extends Notifier<AiProviderConfig> {
     final defaultModel = ByokModelCatalog.defaultModelsFor(provider).first.id;
     final service = ref.read(byokChatServiceProvider);
     final key = await service.readApiKey(provider);
+    if (!ref.mounted) return;
+    final resolvedLocalModel = _localModelOverridden
+        ? state.selectedLocalModelId
+        : ((savedLocalModel != null && savedLocalModel.isNotEmpty)
+            ? savedLocalModel
+            : (await ref.read(modelRepositoryProvider).findDownloadedModelId() ??
+                ByokModelCatalog.localModels.first.id));
+    if (!ref.mounted) return;
 
     state = state.copyWith(
       engineMode: mode,
@@ -42,9 +55,7 @@ class AiConfigNotifier extends Notifier<AiProviderConfig> {
           ? savedModel
           : defaultModel,
       selectedLocalModelId:
-          (savedLocalModel != null && savedLocalModel.isNotEmpty)
-              ? savedLocalModel
-              : ByokModelCatalog.localModels.first.id,
+          _localModelOverridden ? state.selectedLocalModelId : resolvedLocalModel,
       customBaseUrl: savedBaseUrl,
       hasApiKey: key != null && key.isNotEmpty,
     );
@@ -83,6 +94,7 @@ class AiConfigNotifier extends Notifier<AiProviderConfig> {
   }
 
   Future<void> setSelectedLocalModel(String modelId) async {
+    _localModelOverridden = true;
     state = state.copyWith(selectedLocalModelId: modelId);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kLocalModel, modelId);

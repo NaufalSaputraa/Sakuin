@@ -308,6 +308,24 @@ void main() {
       expect(await modelFile.exists(), isFalse);
       expect(repo.currentState, ModelState.notDownloaded);
     });
+
+    test('findDownloadedModelId discovers existing gemma-4-e2b even when qwen3-0.6b is active', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sakuin_e2e_find_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+
+      final repo = _FakeModelRepository(directoryProvider: () async => tempDir);
+      addTearDown(repo.dispose);
+      await repo.setActiveModel('qwen3-0.6b');
+
+      final modelsDir = Directory('${tempDir.path}/models');
+      await modelsDir.create(recursive: true);
+      final gemmaFile = File('${modelsDir.path}/gemma-4-e2b.litertlm');
+      await gemmaFile.writeAsBytes([1, 2, 3]);
+
+      expect(await repo.findDownloadedModelId(), 'gemma-4-e2b');
+    });
   });
 
   group('E2E: AI Chat live DB read, mutation & BYOK error surfacing', () {
@@ -509,6 +527,54 @@ void main() {
           );
           expect(lastReply, contains('Rp 1.400.000'));
           expect(lastReply, isNot(contains('Rp 3.000.000')));
+        } finally {
+          await tester.runAsync(() async {
+            container.dispose();
+            await db.close();
+            if (await tempDir.exists()) await tempDir.delete(recursive: true);
+          });
+        }
+      },
+    );
+
+    testWidgets(
+      'answers identity question honestly when offline instead of generic financial summary',
+      (tester) async {
+        final db = (await tester.runAsync(_createSeededDb))!;
+        final tempDir = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('sakuin_e2e_identity_'),
+        ))!;
+
+        final container = ProviderContainer(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            modelRepositoryProvider.overrideWithValue(
+              _FakeModelRepository(directoryProvider: () async => tempDir),
+            ),
+            gemmaChatNotifierProvider.overrideWith(_FakeGemmaChatNotifier.new),
+            byokChatServiceProvider.overrideWithValue(_NoKeyByokChatService()),
+          ],
+        );
+
+        try {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                theme: AppTheme.dark(),
+                home: const AiChatScreen(),
+              ),
+            ),
+          );
+          await tester.pump();
+
+          await _sendMessage(tester, 'kamu model apa?');
+          final messages = (await tester.runAsync(
+            () => container.read(chatRepositoryProvider).getMessages(),
+          ))!;
+          final lastReply = messages.last.content;
+          expect(lastReply, contains('Offline Rule-Based'));
+          expect(lastReply, isNot(contains('Saya telah menganalisis catatan keuanganmu')));
         } finally {
           await tester.runAsync(() async {
             container.dispose();

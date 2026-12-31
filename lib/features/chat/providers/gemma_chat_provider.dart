@@ -212,8 +212,21 @@ class GemmaChatNotifier extends Notifier<GemmaChatState> {
   }) async {
     state = state.copyWith(isGenerating: true, clearError: true);
     final service = ref.read(gemmaLlmServiceProvider);
-    final fullPrompt = '$financialContext\n\nUser question: $userPrompt';
+    final recentTurns = state.history.length > 2
+        ? state.history.sublist(state.history.length - 2)
+        : state.history;
+    final historyBuf = StringBuffer();
+    if (recentTurns.isNotEmpty) {
+      historyBuf.writeln('\nRecent chat:');
+      for (final turn in recentTurns) {
+        final compact = turn.text.replaceAll('\n', ' ').trim();
+        final snippet = compact.length > 200 ? '${compact.substring(0, 200)}...' : compact;
+        historyBuf.writeln('${turn.role == 'user' ? 'User' : 'AI'}: $snippet');
+      }
+    }
+    final fullPrompt = '$financialContext$historyBuf\n\nUser question: $userPrompt';
     final result = await service.generateResponse(userPrompt: fullPrompt);
+    if (_disposed) return '';
     state = state.copyWith(isGenerating: false);
 
     return result.when(

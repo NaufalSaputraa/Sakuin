@@ -195,25 +195,51 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         );
       }
     } else {
-      final modelState = ref.read(gemmaChatNotifierProvider).modelState;
+      var activeLocalId = aiConfig.selectedLocalModelId;
+      var modelState = ref.read(gemmaChatNotifierProvider).modelState;
+      if (modelState != ModelState.ready) {
+        final existingId =
+            await ref.read(modelRepositoryProvider).findDownloadedModelId();
+        if (existingId != null && existingId != activeLocalId) {
+          activeLocalId = existingId;
+          await ref
+              .read(aiConfigProvider.notifier)
+              .setSelectedLocalModel(existingId);
+          await ref
+              .read(gemmaChatNotifierProvider.notifier)
+              .setActiveModel(existingId);
+          modelState = ref.read(gemmaChatNotifierProvider).modelState;
+        }
+      }
       if (modelState == ModelState.ready) {
         final gemma = ref.read(gemmaChatNotifierProvider.notifier);
         final reply = await gemma.generate(
           userPrompt: text,
           financialContext: financialContext,
         );
-        response = reply.isNotEmpty
-            ? reply
-            : _ruleBasedResponse(
-                text: text,
-                isEng: isEng,
-                snapshot: snapshot,
-              );
+        if (reply.isNotEmpty) {
+          response = reply;
+        } else {
+          final err = ref.read(gemmaChatNotifierProvider).error;
+          final fallback = _ruleBasedResponse(
+            text: text,
+            isEng: isEng,
+            snapshot: snapshot,
+            activeModelLabel: activeLocalId,
+            modelState: ModelState.error,
+          );
+          final prefix = isEng
+              ? '⚠️ *Local model ($activeLocalId) failed: ${err ?? 'unknown error'}.*\n\n'
+              : '⚠️ *Model lokal ($activeLocalId) gagal: ${err ?? 'error tidak diketahui'}.*\n\n';
+          response = '$prefix$fallback';
+        }
       } else {
         response = _ruleBasedResponse(
           text: text,
           isEng: isEng,
           snapshot: snapshot,
+          activeModelLabel: activeLocalId,
+          modelState: modelState,
         );
       }
     }
@@ -440,6 +466,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     required String text,
     required bool isEng,
     required _LiveFinancialSnapshot snapshot,
+    String? activeModelLabel,
+    ModelState? modelState,
   }) {
     final totalBalance = snapshot.totalBalance;
     final income = snapshot.income;
@@ -447,6 +475,22 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final limit = snapshot.limit;
     final remainingBudget = snapshot.remainingBudget;
     final lower = text.toLowerCase();
+    final isIdentityOrGreeting = RegExp(
+      r'\b(kamu\s+model\s+apa|model\s+apa|siapa\s+kamu|kamu\s+siapa|halo|hai|hello|hi|what\s+model|which\s+model|who\s+are\s+you)\b',
+    ).hasMatch(lower);
+
+    if (isIdentityOrGreeting) {
+      final label = activeModelLabel ?? 'local';
+      final stateText = modelState?.name ?? 'notDownloaded';
+      if (isEng) {
+        return 'I am currently running in **Offline Rule-Based mode** (no active LLM loaded yet). '
+            'Your selected local model (**$label**) is currently **$stateText**.\n\n'
+            'Go to **Settings → AI Engine & BYOK** to select/download a ready local model or enable **BYOK Cloud**.';
+      }
+      return 'Saat ini saya berjalan dalam **mode Offline Rule-Based** (belum ada model LLM aktif yang terhubung). '
+          'Model lokal terpilih (**$label**) sedang berstatus **$stateText**.\n\n'
+          'Buka **Setelan → AI Engine & BYOK** untuk memilih/mengunduh model lokal yang siap pakai atau mengaktifkan **BYOK Cloud**.';
+    }
 
     final walletLines = snapshot.wallets
         .where((w) => w.balance != 0 || snapshot.wallets.length <= 5)

@@ -168,6 +168,8 @@ class _TransactionTile extends ConsumerWidget {
         : (isTransfer ? Icons.swap_horiz_rounded : Icons.north_east_rounded);
 
     final prefix = isIncome ? '+' : (isTransfer ? '' : '-');
+    final catIcon = tx.categoryIcon?.trim();
+    final hasCategoryEmoji = !isTransfer && catIcon != null && catIcon.isNotEmpty;
 
     return Dismissible(
       key: ValueKey(tx.id),
@@ -192,7 +194,11 @@ class _TransactionTile extends ConsumerWidget {
             color: iconBg,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(iconData, size: 18, color: iconFg),
+          child: hasCategoryEmoji
+              ? Center(
+                  child: Text(catIcon, style: const TextStyle(fontSize: 18)),
+                )
+              : Icon(iconData, size: 18, color: iconFg),
         ),
         title: Text(
           tx.title,

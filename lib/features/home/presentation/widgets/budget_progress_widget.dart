@@ -173,36 +173,42 @@ class BudgetProgressWidget extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  isOverBudget
-                      ? 'home.budget_exceeded'.tr()
-                      : 'home.budget_remaining'.tr(namedArgs: {
-                          'amount': formatPrivateRupiah(remaining, isHidden: isHidden),
-                        }),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: isOverBudget ? colors.expense : colors.textSecondary,
-                    fontWeight: FontWeight.w500,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    isOverBudget
+                        ? 'home.budget_exceeded'.tr()
+                        : 'home.budget_remaining'.tr(namedArgs: {
+                            'amount': formatPrivateRupiah(remaining, isHidden: isHidden),
+                          }),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: isOverBudget ? colors.expense : colors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 8),
               Flexible(
-                child: Text(
-                  () {
-                    final raw = 'home.days_remaining'.tr();
-                    final unit = daysRemaining == 1
-                        ? raw.replaceFirst(RegExp(r'\bdays\b'), 'day')
-                        : raw;
-                    return '$daysRemaining $unit';
-                  }(),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.textMuted,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    () {
+                      final raw = 'home.days_remaining'.tr();
+                      final unit = daysRemaining == 1
+                          ? raw.replaceFirst(RegExp(r'\bdays\b'), 'day')
+                          : raw;
+                      return '$daysRemaining $unit';
+                    }(),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.textMuted,
+                    ),
+                    maxLines: 1,
+                    textAlign: TextAlign.end,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
                 ),
               ),
             ],

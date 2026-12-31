@@ -158,13 +158,19 @@ class _WalletsScreenState extends ConsumerState<WalletsScreen> {
                       children: ewalletPresets.map((preset) {
                         final isChosen = nameController.text == preset['name'];
                         return ActionChip(
-                          avatar: WalletMonogramBadge(
-                            name: preset['name']!,
-                            provider: preset['name']!.toLowerCase(),
-                            size: 22,
-                            borderRadius: 6,
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              WalletMonogramBadge(
+                                name: preset['name']!,
+                                provider: preset['name']!.toLowerCase(),
+                                size: 20,
+                                borderRadius: 6,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(preset['name']!),
+                            ],
                           ),
-                          label: Text(preset['name']!),
                           backgroundColor: isChosen
                               ? theme.colorScheme.primaryContainer
                               : null,

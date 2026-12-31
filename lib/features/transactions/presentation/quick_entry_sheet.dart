@@ -1158,14 +1158,20 @@ class _QuickEntrySheetState extends ConsumerState<QuickEntrySheet> {
         itemBuilder: (context, index) {
           final w = wallets[index];
           return ChoiceChip(
-            avatar: WalletMonogramBadge(
-              name: w.name,
-              provider: w.provider,
-              isPhysical: w.isPhysical,
-              size: 22,
-              borderRadius: 6,
+            label: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                WalletMonogramBadge(
+                  name: w.name,
+                  provider: w.provider,
+                  isPhysical: w.isPhysical,
+                  size: 20,
+                  borderRadius: 6,
+                ),
+                const SizedBox(width: 6),
+                Text(w.name),
+              ],
             ),
-            label: Text(w.name),
             selected: selectedId == w.id,
             selectedColor: colors.accentContainer,
             onSelected: (selected) {

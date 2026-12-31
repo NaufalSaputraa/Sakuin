@@ -627,13 +627,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 final provider = preset['provider']!;
                 final isSelected = _selectedSubWallets.contains(provider);
                 return FilterChip(
-                  avatar: WalletMonogramBadge(
-                    name: preset['name']!,
-                    provider: provider,
-                    size: 22,
-                    borderRadius: 6,
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      WalletMonogramBadge(
+                        name: preset['name']!,
+                        provider: provider,
+                        size: 20,
+                        borderRadius: 6,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(preset['name']!),
+                    ],
                   ),
-                  label: Text(preset['name']!),
                   visualDensity: VisualDensity.compact,
                   selected: isSelected,
                   onSelected: (selected) {
@@ -651,15 +657,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 final idx = entry.key;
                 final w = entry.value;
                 return InputChip(
-                  avatar: WalletMonogramBadge(
-                    name: w.name,
-                    size: 22,
-                    borderRadius: 6,
-                  ),
-                  label: Text(
-                    w.balance > 0
-                        ? '${w.name} (${RupiahFormatter.compact(w.balance)})'
-                        : w.name,
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      WalletMonogramBadge(
+                        name: w.name,
+                        size: 20,
+                        borderRadius: 6,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        w.balance > 0
+                            ? '${w.name} (${RupiahFormatter.compact(w.balance)})'
+                            : w.name,
+                      ),
+                    ],
                   ),
                   onDeleted: () => setState(() => _customWallets.removeAt(idx)),
                 );

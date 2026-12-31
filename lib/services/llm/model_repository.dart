@@ -204,6 +204,25 @@ class ModelRepository {
     }
   }
 
+  /// Scans the models directory and returns the first downloaded model ID from
+  /// [ModelDownloadConfig.specs], or `null` if none exist on disk.
+  Future<String?> findDownloadedModelId() async {
+    try {
+      final base = await _directoryProvider();
+      final modelsDir = Directory(p.join(base.path, 'models'));
+      if (!await modelsDir.exists()) return null;
+      for (final spec in ModelDownloadConfig.specs) {
+        final file = File(p.join(modelsDir.path, spec.fileName));
+        if (await file.exists() && await file.length() > 0) {
+          return spec.id;
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Verifies the downloaded file's SHA-256 against the active spec hash using
   /// streaming I/O (constant memory footprint, never OOMs on multi-GB files).
   Future<Result<bool, AppError>> verifyModelIntegrity() async {
